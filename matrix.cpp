@@ -106,6 +106,13 @@ Matrix& Matrix::operator=(Matrix&& other) {
 }
 
 // Геттеры и сеттеры
+int Matrix::getRows() const {
+    return dimension;
+}
+
+int Matrix::getColumns() const {
+    return dimension;
+}
 
 int Matrix::getDimension() const {
     return dimension;
