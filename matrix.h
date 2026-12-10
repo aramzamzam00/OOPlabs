@@ -1,12 +1,6 @@
 #pragma once
 #include <iosfwd>
 
-enum class SolveMethod { Gauss, Cramer };
-enum class SolveStatus {
-    Unique, NoSolution, InfiniteSolutions, NotApplicable,
-    Unsupported, InvalidInput, NumericalFailure
-};
-
 class Matrix {
     public:
         // Конструкторы
@@ -54,7 +48,6 @@ class Matrix {
         friend std::ostream& operator<<(std::ostream& out, const Matrix& matrix);
         friend std::istream& operator>>(std::istream& in, Matrix& matrix);
 
-        virtual SolveStatus solve(const Matrix& a, const double* b, int bSize, double* x, int xSize, SolveMethod method) const;
         virtual int getRows() const;
         virtual int getColumns() const;
 

@@ -681,8 +681,3 @@ void Matrix::writeTo(std::ostream& out) const {
         out << '\n';
     }
 }
-
-SolveStatus Matrix::solve(const Matrix&, const double*, int,
-                          double*, int, SolveMethod) const {
-    return SolveStatus::Unsupported;
-}

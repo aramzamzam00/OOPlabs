@@ -1,14 +1,27 @@
 #pragma once
-#include "matrix.h"
+class Matrix;
+enum class SolveStatus {
+    Unique, NoSolution, InfiniteSolutions, NotApplicable,
+    InvalidInput, NumericalFailure
+};
 
-class Solver : public Matrix {
+class Solver {
+    public:
+        virtual ~Solver() = default;
+        virtual SolveStatus solve(const Matrix& a, const double* b, int bSize,
+                                  double* x, int xSize) const = 0;
+};
+
+class Gauss : public Solver {
     public:
         SolveStatus solve(const Matrix& a, const double* b, int bSize,
-                          double* x, int xSize, SolveMethod method) const override;
+                          double* x, int xSize) const override;
+};
 
-    private:
-        SolveStatus solveGauss(const Matrix& a, const double* b, long double* x) const;
-        SolveStatus solveCramer(const Matrix& a, const double* b, long double* x) const;
+class Cramer : public Solver {
+    public:
+        SolveStatus solve(const Matrix& a, const double* b, int bSize,
+                          double* x, int xSize) const override;
 };
 
 void demonstrateSolver();

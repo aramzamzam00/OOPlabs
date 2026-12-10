@@ -1,4 +1,5 @@
 #include "solver.h"
+#include "matrix.h"
 #include "identity_matrix.h"
 #include "rectangular_matrix.h"
 #include <cmath>
@@ -70,32 +71,29 @@ namespace {
         }
         return det;
     }
+
+    bool validInput(const Matrix& a, const double* b, int bSize, const double* x, int xSize) {
+        if (!b || !x || a.getRows() <= 0 || a.getColumns() <= 0 ||
+            bSize != a.getRows() || xSize != a.getColumns()) return false;
+        for (int i = 0; i < bSize; ++i) {
+            if (!std::isfinite(b[i])) return false;
+        }
+        return true;
+    }
+
+    SolveStatus storeSolution(const long double* answer, double* x, int size) {
+        for (int i = 0; i < size; ++i) {
+            if (!std::isfinite(answer[i]) || std::fabs(answer[i]) > std::numeric_limits<double>::max())
+                return SolveStatus::NumericalFailure;
+        }
+        for (int i = 0; i < size; ++i) x[i] = static_cast<double>(answer[i]);
+        return SolveStatus::Unique;
+    }
 }
 
-SolveStatus Solver::solve(const Matrix& a, const double* b, int bSize,
-                          double* x, int xSize, SolveMethod method) const {
-    int rows = a.getRows(), cols = a.getColumns();
-    if (!b || !x || rows <= 0 || cols <= 0 || bSize != rows || xSize != cols)
-        return SolveStatus::InvalidInput;
-
-    Table answer(1, cols);
-    SolveStatus status;
-    switch (method) {
-        case SolveMethod::Gauss: status = solveGauss(a, b, answer[0]); break;
-        case SolveMethod::Cramer: status = solveCramer(a, b, answer[0]); break;
-        default: return SolveStatus::Unsupported;
-    }
-    if (status != SolveStatus::Unique) return status;
-    for (int j = 0; j < cols; ++j) {
-        if (!std::isfinite(answer[0][j]) ||
-            std::fabs(answer[0][j]) > std::numeric_limits<double>::max())
-            return SolveStatus::NumericalFailure;
-    }
-    for (int j = 0; j < cols; ++j) x[j] = static_cast<double>(answer[0][j]);
-    return SolveStatus::Unique;
-}
-
-SolveStatus Solver::solveGauss(const Matrix& a, const double* b, long double* x) const {
+SolveStatus Gauss::solve(const Matrix& a, const double* b, int bSize,
+                         double* x, int xSize) const {
+    if (!validInput(a, b, bSize, x, xSize)) return SolveStatus::InvalidInput;
     const int rows = a.getRows(), cols = a.getColumns();
     const int scale = cols + 1;
     Table t(rows, cols + 2);
@@ -125,21 +123,25 @@ SolveStatus Solver::solveGauss(const Matrix& a, const double* b, long double* x)
     }
     if (rank < cols) return SolveStatus::InfiniteSolutions;
 
+    Table answer(1, cols);
     for (int i = cols - 1; i >= 0; --i) {
         long double value = t[i][cols];
-        for (int j = i + 1; j < cols; ++j) value -= t[i][j] * x[j];
-        x[i] = value / t[i][i];
+        for (int j = i + 1; j < cols; ++j) value -= t[i][j] * answer[0][j];
+        answer[0][i] = value / t[i][i];
     }
-    return SolveStatus::Unique;
+    return storeSolution(answer[0], x, cols);
 }
 
-SolveStatus Solver::solveCramer(const Matrix& a, const double* b, long double* x) const {
+SolveStatus Cramer::solve(const Matrix& a, const double* b, int bSize,
+                          double* x, int xSize) const {
+    if (!validInput(a, b, bSize, x, xSize)) return SolveStatus::InvalidInput;
     if (a.getRows() != a.getColumns()) return SolveStatus::NotApplicable;
     long double det = determinant(a, b, -1);
     if (!std::isfinite(det)) return SolveStatus::NumericalFailure;
     if (det == 0) return SolveStatus::NotApplicable;
-    for (int j = 0; j < a.getColumns(); ++j) x[j] = determinant(a, b, j) / det;
-    return SolveStatus::Unique;
+    Table answer(1, xSize);
+    for (int j = 0; j < xSize; ++j) answer[0][j] = determinant(a, b, j) / det;
+    return storeSolution(answer[0], x, xSize);
 }
 
 void demonstrateSolver() {
@@ -148,17 +150,20 @@ void demonstrateSolver() {
     Matrix square(2, data);
     IdentityMatrix identity(2);
     RectangularMatrix rectangle(3, 2, tall);
-    Solver solver;
-    const Matrix& base = solver;
+    Gauss gauss;
+    Cramer cramer;
+    const Solver* solvers[] = {&gauss, &cramer};
+    const char* methods[] = {"Gauss", "Cramer"};
     const double b[] = {1, 1.5, 2.5};
     double x[2];
 
     const Matrix* matrices[] = {&square, &identity, &rectangle};
     const char* names[] = {"Square", "Identity", "Rectangular"};
     for (int i = 0; i < 3; ++i) {
-        for (SolveMethod method : {SolveMethod::Gauss, SolveMethod::Cramer}) {
-            std::cout << names[i] << (method == SolveMethod::Gauss ? " / Gauss: " : " / Cramer: ");
-            SolveStatus status = base.solve(*matrices[i], b, matrices[i]->getRows(), x, 2, method);
+        for (int j = 0; j < 2; ++j) {
+            const Solver& solver = *solvers[j];
+            std::cout << names[i] << " / " << methods[j] << ": ";
+            SolveStatus status = solver.solve(*matrices[i], b, matrices[i]->getRows(), x, 2);
             if (status == SolveStatus::Unique) std::cout << x[0] << ' ' << x[1] << '\n';
             else if (status == SolveStatus::NotApplicable) std::cout << "method not applicable\n";
             else std::cout << "no unique result\n";
