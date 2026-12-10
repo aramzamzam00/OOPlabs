@@ -779,3 +779,24 @@ TEST(MatrixTestsLab5, SolverDetectsRepeatedOrContradictoryEquations) {
     b[1] = 4;
     EXPECT_EQ(solver.solve(a, b, 2, x, 2, SolveMethod::Gauss), SolveStatus::NoSolution);
 }
+
+TEST(MatrixTestsLab6, GetElementRejectsInvalidIndices) {
+    Matrix matrix(2);
+    EXPECT_THROW(matrix.getElement(-1, 0), std::out_of_range);
+    EXPECT_THROW(matrix.getElement(0, 2), std::out_of_range);
+    EXPECT_EQ(matrix.getElement(1, 1), 0);
+}
+
+TEST(MatrixTestsLab6, SetElementRejectsInvalidIndices) {
+    Matrix matrix(2);
+    matrix[0][0] = 8;
+    EXPECT_THROW(matrix.setElement(2, 0, 5), std::out_of_range);
+    EXPECT_THROW(matrix.setElement(0, -1, 5), std::out_of_range);
+    EXPECT_EQ(matrix.getElement(0, 0), 8);
+}
+
+TEST(MatrixTestsLab6, EmptyMatrixHasNoFirstElement) {
+    Matrix matrix;
+    EXPECT_THROW(matrix.getElement(0, 0), std::out_of_range);
+    EXPECT_THROW(matrix.setElement(0, 0, 1), std::out_of_range);
+}

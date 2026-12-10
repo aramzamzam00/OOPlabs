@@ -86,6 +86,8 @@ void RectangularMatrix::writeTo(std::ostream& out) const {
     }
 }
 
+// Лаба4
+
 void RectangularMatrix::readFrom(std::istream& in) {
     int r, c;
     if (!(in >> r >> c)) {
