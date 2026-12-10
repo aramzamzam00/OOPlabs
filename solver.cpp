@@ -10,8 +10,7 @@
 namespace {
     class Table {
         public:
-            Table(int rows, int columns)
-                : width(columns), data(new long double[static_cast<std::size_t>(rows) * columns]) {}
+            Table(int rows, int columns) : width(columns), data(new long double[static_cast<std::size_t>(rows) * columns]) {}
             ~Table() { delete[] data; }
             Table(const Table&) = delete;
             Table& operator=(const Table&) = delete;
@@ -78,9 +77,6 @@ SolveStatus Solver::solve(const Matrix& a, const double* b, int bSize,
     int rows = a.getRows(), cols = a.getColumns();
     if (!b || !x || rows <= 0 || cols <= 0 || bSize != rows || xSize != cols)
         return SolveStatus::InvalidInput;
-    for (int i = 0; i < rows; ++i) {
-        if (!std::isfinite(b[i])) return SolveStatus::InvalidInput;
-    }
 
     Table answer(1, cols);
     SolveStatus status;

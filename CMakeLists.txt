@@ -14,6 +14,7 @@ add_library(matrix
     identity_matrix.cpp
     rectangular_matrix.cpp
     matrix_queue.cpp
+    solver.cpp
 )
 
 target_compile_definitions(
@@ -49,6 +50,7 @@ target_sources(matrix_app PRIVATE
     identity_matrix.cpp
     rectangular_matrix.cpp
     matrix_queue.cpp
+
 )
 target_link_libraries(matrix_app PRIVATE gtest)
 

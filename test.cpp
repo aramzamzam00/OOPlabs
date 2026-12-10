@@ -11,6 +11,7 @@
 #include "matrix_queue.h"
 #include "identity_matrix.h"
 #include "rectangular_matrix.h"
+#include "solver.h"
 
 TEST(MatrixTestsLab1, DefaultConstructorCreatesEmptyMatrix) {
     Matrix m;
@@ -723,4 +724,58 @@ TEST(MatrixTestsLab5, OutputUsesActualMatrixTypeAndCurrentValues) {
     EXPECT_EQ(out.str(), "1. 1\n-7\n"
                          "2. 2\n1\t0\n0\t1\n"
                          "3. 2 3\n1\t2\t3\n4\t5\t6\n");
+}
+
+TEST(MatrixTestsLab5, SolverFindsSameAnswerByGaussAndCramer) {
+    const int data[] = {1, 1, 1, -1};
+    Matrix a(2, data);
+    const double b[] = {5, 1};
+    Solver solver;
+
+    for (SolveMethod method : {SolveMethod::Gauss, SolveMethod::Cramer}) {
+        double x[2] = {};
+        ASSERT_EQ(solver.solve(a, b, 2, x, 2, method), SolveStatus::Unique);
+        EXPECT_DOUBLE_EQ(x[0], 3);
+        EXPECT_DOUBLE_EQ(x[1], 2);
+    }
+}
+
+TEST(MatrixTestsLab5, SolverWorksThroughBaseReference) {
+    IdentityMatrix a(2);
+    const double b[] = {-2, 0.5};
+    double x[2] = {};
+    Matrix plain;
+    Solver solver;
+    const Matrix& base = solver;
+
+    EXPECT_EQ(plain.solve(a, b, 2, x, 2, SolveMethod::Gauss), SolveStatus::Unsupported);
+    ASSERT_EQ(base.solve(a, b, 2, x, 2, SolveMethod::Gauss), SolveStatus::Unique);
+    EXPECT_DOUBLE_EQ(x[0], -2);
+    EXPECT_DOUBLE_EQ(x[1], 0.5);
+}
+
+TEST(MatrixTestsLab5, SolverHandlesRectangularSystem) {
+    const int data[] = {1, 0, 0, 1, 1, 1};
+    RectangularMatrix a(3, 2, data);
+    const double b[] = {2, 3, 5};
+    double x[2] = {};
+    Solver solver;
+
+    ASSERT_EQ(solver.solve(a, b, 3, x, 2, SolveMethod::Gauss), SolveStatus::Unique);
+    EXPECT_DOUBLE_EQ(x[0], 2);
+    EXPECT_DOUBLE_EQ(x[1], 3);
+    EXPECT_EQ(solver.solve(a, b, 3, x, 2, SolveMethod::Cramer), SolveStatus::NotApplicable);
+}
+
+TEST(MatrixTestsLab5, SolverDetectsRepeatedOrContradictoryEquations) {
+    const int data[] = {1, 1, 1, 1};
+    Matrix a(2, data);
+    double b[] = {3, 3};
+    double x[2] = {};
+    Solver solver;
+
+    EXPECT_EQ(solver.solve(a, b, 2, x, 2, SolveMethod::Gauss), SolveStatus::InfiniteSolutions);
+    EXPECT_EQ(solver.solve(a, b, 2, x, 2, SolveMethod::Cramer), SolveStatus::NotApplicable);
+    b[1] = 4;
+    EXPECT_EQ(solver.solve(a, b, 2, x, 2, SolveMethod::Gauss), SolveStatus::NoSolution);
 }
