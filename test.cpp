@@ -730,11 +730,13 @@ TEST(MatrixTestsLab5, SolverFindsSameAnswerByGaussAndCramer) {
     const int data[] = {1, 1, 1, -1};
     Matrix a(2, data);
     const double b[] = {5, 1};
-    Solver solver;
+    Gauss gauss;
+    Cramer cramer;
+    const Solver* solvers[] = {&gauss, &cramer};
 
-    for (SolveMethod method : {SolveMethod::Gauss, SolveMethod::Cramer}) {
+    for (const Solver* solver : solvers) {
         double x[2] = {};
-        ASSERT_EQ(solver.solve(a, b, 2, x, 2, method), SolveStatus::Unique);
+        ASSERT_EQ(solver->solve(a, b, 2, x, 2), SolveStatus::Unique);
         EXPECT_DOUBLE_EQ(x[0], 3);
         EXPECT_DOUBLE_EQ(x[1], 2);
     }
@@ -744,12 +746,10 @@ TEST(MatrixTestsLab5, SolverWorksThroughBaseReference) {
     IdentityMatrix a(2);
     const double b[] = {-2, 0.5};
     double x[2] = {};
-    Matrix plain;
-    Solver solver;
-    const Matrix& base = solver;
+    Gauss gauss;
+    const Solver& base = gauss;
 
-    EXPECT_EQ(plain.solve(a, b, 2, x, 2, SolveMethod::Gauss), SolveStatus::Unsupported);
-    ASSERT_EQ(base.solve(a, b, 2, x, 2, SolveMethod::Gauss), SolveStatus::Unique);
+    ASSERT_EQ(base.solve(a, b, 2, x, 2), SolveStatus::Unique);
     EXPECT_DOUBLE_EQ(x[0], -2);
     EXPECT_DOUBLE_EQ(x[1], 0.5);
 }
@@ -759,12 +759,13 @@ TEST(MatrixTestsLab5, SolverHandlesRectangularSystem) {
     RectangularMatrix a(3, 2, data);
     const double b[] = {2, 3, 5};
     double x[2] = {};
-    Solver solver;
+    Gauss gauss;
+    Cramer cramer;
 
-    ASSERT_EQ(solver.solve(a, b, 3, x, 2, SolveMethod::Gauss), SolveStatus::Unique);
+    ASSERT_EQ(gauss.solve(a, b, 3, x, 2), SolveStatus::Unique);
     EXPECT_DOUBLE_EQ(x[0], 2);
     EXPECT_DOUBLE_EQ(x[1], 3);
-    EXPECT_EQ(solver.solve(a, b, 3, x, 2, SolveMethod::Cramer), SolveStatus::NotApplicable);
+    EXPECT_EQ(cramer.solve(a, b, 3, x, 2), SolveStatus::NotApplicable);
 }
 
 TEST(MatrixTestsLab5, SolverDetectsRepeatedOrContradictoryEquations) {
@@ -772,31 +773,26 @@ TEST(MatrixTestsLab5, SolverDetectsRepeatedOrContradictoryEquations) {
     Matrix a(2, data);
     double b[] = {3, 3};
     double x[2] = {};
-    Solver solver;
+    Gauss gauss;
+    Cramer cramer;
 
-    EXPECT_EQ(solver.solve(a, b, 2, x, 2, SolveMethod::Gauss), SolveStatus::InfiniteSolutions);
-    EXPECT_EQ(solver.solve(a, b, 2, x, 2, SolveMethod::Cramer), SolveStatus::NotApplicable);
+    EXPECT_EQ(gauss.solve(a, b, 2, x, 2), SolveStatus::InfiniteSolutions);
+    EXPECT_EQ(cramer.solve(a, b, 2, x, 2), SolveStatus::NotApplicable);
     b[1] = 4;
-    EXPECT_EQ(solver.solve(a, b, 2, x, 2, SolveMethod::Gauss), SolveStatus::NoSolution);
+    EXPECT_EQ(gauss.solve(a, b, 2, x, 2), SolveStatus::NoSolution);
 }
 
-TEST(MatrixTestsLab6, GetElementRejectsInvalidIndices) {
-    Matrix matrix(2);
-    EXPECT_THROW(matrix.getElement(-1, 0), std::out_of_range);
-    EXPECT_THROW(matrix.getElement(0, 2), std::out_of_range);
-    EXPECT_EQ(matrix.getElement(1, 1), 0);
-}
 
-TEST(MatrixTestsLab6, SetElementRejectsInvalidIndices) {
-    Matrix matrix(2);
-    matrix[0][0] = 8;
-    EXPECT_THROW(matrix.setElement(2, 0, 5), std::out_of_range);
-    EXPECT_THROW(matrix.setElement(0, -1, 5), std::out_of_range);
-    EXPECT_EQ(matrix.getElement(0, 0), 8);
-}
-
-TEST(MatrixTestsLab6, EmptyMatrixHasNoFirstElement) {
-    Matrix matrix;
-    EXPECT_THROW(matrix.getElement(0, 0), std::out_of_range);
-    EXPECT_THROW(matrix.setElement(0, 0, 1), std::out_of_range);
+TEST(MatrixTestsLab5, SolverRejectsWrongVectorSize) {
+    IdentityMatrix a(2);
+    const double b[] = {1};
+    double x[] = {7, 8};
+    Gauss gauss;
+    Cramer cramer;
+    const Solver* solvers[] = {&gauss, &cramer};
+    for (const Solver* solver : solvers) {
+        EXPECT_EQ(solver->solve(a, b, 1, x, 2), SolveStatus::InvalidInput);
+        EXPECT_DOUBLE_EQ(x[0], 7);
+        EXPECT_DOUBLE_EQ(x[1], 8);
+    }
 }

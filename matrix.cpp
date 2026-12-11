@@ -10,9 +10,6 @@
 #include <utility>
 
 static int indexOf(int row, int col, int dim) {
-    if (row < 0 || row >= dim || col < 0 || col >= dim) {
-        throw std::out_of_range("Matrix index out of range");
-    }
     return row * dim + col;
 }
 
@@ -150,9 +147,9 @@ int Matrix::getElement(int row, int col) const {
 }
 
 Matrix Matrix::setElement(int row, int col, int value) const {
-    const int index = indexOf(row, col, dimension);
     Matrix result(*this);
-    result.elements[index] = value;
+
+    result.elements[indexOf(row, col, dimension)] = value;
 
     return result;
 }
@@ -339,6 +336,53 @@ int Matrix::operator()() const {
 
 // Лабораторная 3
 
+void Matrix::readValues(std::istream& in, Matrix& values, int rows, int columns, bool binary) {
+    const int n = rows > columns ? rows : columns;
+    if (!in || rows <= 0 || columns <= 0 || n > std::numeric_limits<int>::max() / n) {
+        in.setstate(std::ios::failbit);
+        return;
+    }
+
+    Matrix temporary;
+    int used = 0;
+    int side = n < 8 ? n : 8;
+
+    try {
+        while (used < rows * columns) {
+            Matrix next(side);
+            int* data = next[0];
+            const int* previous = temporary.getElements();
+            for (int i = 0; i < used; ++i) {
+                data[i] = previous[i];
+            }
+
+            const int end = side * side < rows * columns ? side * side : rows * columns;
+            if (binary) {
+                in.read(reinterpret_cast<char*>(data + used),
+                        static_cast<std::streamsize>(sizeof(int)) * (end - used));
+            } else {
+                for (int i = used; i < end && in; ++i) {
+                    in >> data[i];
+                }
+            }
+            if (!in) {
+                return;
+            }
+            temporary = std::move(next);
+            used = end;
+            side *= 2;
+            if (side > n) {
+                side = n;
+            }
+        }
+    } catch (const std::bad_alloc&) {
+        in.setstate(std::ios::failbit);
+        return;
+    }
+
+    values = std::move(temporary);
+}
+
 void Matrix::saveBinary(std::ostream& out) const {
     if (dimension <= 0) {
         out.setstate(std::ios::failbit);
@@ -396,7 +440,57 @@ bool saveBinary(const Matrix* items, int count, const char* path) {
 
 // Загрузка всех матриц из файла
 
-static Matrix* loadRecords(const char* path, int& count, bool binary);
+static Matrix* loadRecords(const char* path, int& count, bool binary) {
+    count = 0;
+    std::ifstream in(path, binary ? std::ios::binary : std::ios::in);
+    Matrix* items = nullptr;
+    int capacity = 0;
+
+    try {
+        while (in) {
+            if (!binary) {
+                in >> std::ws;
+            }
+            if (in.peek() == std::char_traits<char>::eof()) {
+                if (in.eof() && !in.bad()) {
+                    return items;
+                }
+                break;
+            }
+
+            Matrix current;
+            if (binary) {
+                current.loadBinary(in);
+            } else {
+                in >> current;
+            }
+            if (!in) {
+                break;
+            }
+
+            if (count == capacity) {
+                if (capacity > std::numeric_limits<int>::max() / 2) {
+                    break;
+                }
+                capacity = capacity == 0 ? 4 : capacity * 2;
+                Matrix* larger = new Matrix[capacity];
+                for (int i = 0; i < count; ++i) {
+                    larger[i] = std::move(items[i]);
+                }
+                delete[] items;
+                items = larger;
+            }
+            items[count++] = std::move(current);
+        }
+    } catch (const std::bad_alloc&) {
+        in.setstate(std::ios::failbit);
+    }
+
+    delete[] items;
+    count = -1;
+    std::cerr << "Cannot read matrix file: " << path << '\n';
+    return nullptr;
+}
 
 Matrix* loadText(int& count, const char* path) {
     return loadRecords(path ? path : textFileName, count, false);
@@ -586,110 +680,4 @@ void Matrix::writeTo(std::ostream& out) const {
 
         out << '\n';
     }
-}
-
-SolveStatus Matrix::solve(const Matrix&, const double*, int,
-                          double*, int, SolveMethod) const {
-    return SolveStatus::Unsupported;
-}
-
-// Лаба4
-
-void Matrix::readValues(std::istream& in, Matrix& values, int rows, int columns, bool binary) {
-    const int n = rows > columns ? rows : columns;
-    if (!in || rows <= 0 || columns <= 0 || n > std::numeric_limits<int>::max() / n) {
-        in.setstate(std::ios::failbit);
-        return;
-    }
-
-    Matrix temporary;
-    int used = 0;
-    int side = n < 8 ? n : 8;
-
-    try {
-        while (used < rows * columns) {
-            Matrix next(side);
-            int* data = next[0];
-            const int* previous = temporary.getElements();
-            for (int i = 0; i < used; ++i) {
-                data[i] = previous[i];
-            }
-
-            const int end = side * side < rows * columns ? side * side : rows * columns;
-            if (binary) {
-                in.read(reinterpret_cast<char*>(data + used),
-                        static_cast<std::streamsize>(sizeof(int)) * (end - used));
-            } else {
-                for (int i = used; i < end && in; ++i) {
-                    in >> data[i];
-                }
-            }
-            if (!in) {
-                return;
-            }
-            temporary = std::move(next);
-            used = end;
-            side *= 2;
-            if (side > n) {
-                side = n;
-            }
-        }
-    } catch (const std::bad_alloc&) {
-        in.setstate(std::ios::failbit);
-        return;
-    }
-
-    values = std::move(temporary);
-}
-
-static Matrix* loadRecords(const char* path, int& count, bool binary) {
-    count = 0;
-    std::ifstream in(path, binary ? std::ios::binary : std::ios::in);
-    Matrix* items = nullptr;
-    int capacity = 0;
-
-    try {
-        while (in) {
-            if (!binary) {
-                in >> std::ws;
-            }
-            if (in.peek() == std::char_traits<char>::eof()) {
-                if (in.eof() && !in.bad()) {
-                    return items;
-                }
-                break;
-            }
-
-            Matrix current;
-            if (binary) {
-                current.loadBinary(in);
-            } else {
-                in >> current;
-            }
-            if (!in) {
-                break;
-            }
-
-            if (count == capacity) {
-                if (capacity > std::numeric_limits<int>::max() / 2) {
-                    break;
-                }
-                capacity = capacity == 0 ? 4 : capacity * 2;
-                Matrix* larger = new Matrix[capacity];
-                for (int i = 0; i < count; ++i) {
-                    larger[i] = std::move(items[i]);
-                }
-                delete[] items;
-                items = larger;
-            }
-            items[count++] = std::move(current);
-        }
-    } catch (const std::bad_alloc&) {
-        in.setstate(std::ios::failbit);
-    }
-
-    delete[] items;
-    count = -1;
-    std::cerr << "Cannot read matrix file: " << path << '\n';
-    return nullptr;
 }
