@@ -48,13 +48,16 @@ static void demonstrateExceptions() {
     double x[2];
     Cramer cramer;
     const Solver& solver = cramer;
-    const SolveStatus status = solver.solve(matrix, b, 2, x, 2);
-    if (status == SolveStatus::NotApplicable) {
-        std::cout << "Cramer: determinant is zero, division skipped.\n";
-    } else if (status == SolveStatus::MemoryFailure) {
-        std::cerr << "Cramer: not enough memory\n";
-    } else {
-        std::cerr << "Cramer: unexpected result for a singular matrix\n";
+    try {
+        solver.solve(matrix, b, 1, x, 2);
+    } catch (const std::invalid_argument& error) {
+        std::cerr << error.what() << '\n';
+    }
+
+    try {
+        solver.solve(matrix, b, 2, x, 2);
+    } catch (const std::domain_error& error) {
+        std::cerr << error.what() << '\n';
     }
 
     try {

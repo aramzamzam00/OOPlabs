@@ -1,9 +1,10 @@
 #pragma once
 class Matrix;
 enum class SolveStatus {
-    Unique, NoSolution, InfiniteSolutions, NotApplicable,
-    InvalidInput, NumericalFailure, MemoryFailure
+    Unique, NoSolution, InfiniteSolutions, NumericalFailure
 };
+
+
 
 class Solver {
     public:

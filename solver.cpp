@@ -7,12 +7,26 @@
 #include <iostream>
 #include <limits>
 #include <new>
+#include <stdexcept>
 #include <utility>
+
+#ifdef MATRIX_TEST_ALLOCATIONS
+namespace SolverTest {
+    thread_local int failOnTable = 0;
+}
+#endif
 
 namespace {
     class Table {
         public:
-            Table(int rows, int columns) : width(columns), data(new long double[static_cast<std::size_t>(rows) * columns]) {}
+            Table(int rows, int columns) : width(columns) {
+#ifdef MATRIX_TEST_ALLOCATIONS
+                if (SolverTest::failOnTable > 0 && --SolverTest::failOnTable == 0) {
+                    throw std::bad_alloc();
+                }
+#endif
+                data = new long double[static_cast<std::size_t>(rows) * columns];
+            }
             ~Table() { delete[] data; }
             Table(const Table&) = delete;
             Table& operator=(const Table&) = delete;
@@ -76,14 +90,17 @@ namespace {
         return det;
     }
 
-    bool validInput(const Matrix& a, const double* b, int bSize, const double* x, int xSize) {
+    void checkInput(const Matrix& a, const double* b, int bSize, const double* x, int xSize) {
         if (!b || !x || a.getRows() <= 0 || a.getColumns() <= 0 ||
             a.getRows() > a.getDimension() || a.getColumns() > a.getDimension() ||
-            bSize != a.getRows() || xSize != a.getColumns()) return false;
-        for (int i = 0; i < bSize; ++i) {
-            if (!std::isfinite(b[i])) return false;
+            bSize != a.getRows() || xSize != a.getColumns()) {
+            throw std::invalid_argument("Invalid system parameters");
         }
-        return true;
+        for (int i = 0; i < bSize; ++i) {
+            if (!std::isfinite(b[i])) {
+                throw std::invalid_argument("Right-hand side must be finite");
+            }
+        }
     }
 
     SolveStatus storeSolution(const long double* answer, double* x, int size) {
@@ -115,13 +132,16 @@ void demonstrateSolver() {
         for (int j = 0; j < 2; ++j) {
             const Solver& solver = *solvers[j];
             std::cout << names[i] << " / " << methods[j] << ": ";
-            SolveStatus status = solver.solve(*matrices[i], b, matrices[i]->getRows(), x, 2);
-            if (status == SolveStatus::Unique) std::cout << x[0] << ' ' << x[1] << '\n';
-            else if (status == SolveStatus::NotApplicable) std::cout << "method not applicable\n";
-            else if (status == SolveStatus::MemoryFailure) std::cerr << "Not enough memory to solve the system\n";
-            else if (status == SolveStatus::NumericalFailure) std::cerr << "Numerical error\n";
-            else if (status == SolveStatus::InvalidInput) std::cerr << "Invalid system parameters\n";
-            else std::cout << "no unique result\n";
+            try {
+                SolveStatus status = solver.solve(*matrices[i], b, matrices[i]->getRows(), x, 2);
+                if (status == SolveStatus::Unique) std::cout << x[0] << ' ' << x[1] << '\n';
+                else if (status == SolveStatus::NumericalFailure) std::cerr << "Numerical error\n";
+                else std::cout << "no unique result\n";
+            } catch (const std::bad_alloc&) {
+                std::cerr << "Not enough memory to solve the system\n";
+            } catch (const std::exception& error) {
+                std::cerr << error.what() << '\n';
+            }
         }
     }
 }
@@ -130,7 +150,7 @@ void demonstrateSolver() {
 
 SolveStatus Gauss::solve(const Matrix& a, const double* b, int bSize,
                          double* x, int xSize) const {
-    if (!validInput(a, b, bSize, x, xSize)) return SolveStatus::InvalidInput;
+    checkInput(a, b, bSize, x, xSize);
     const int rows = a.getRows(), cols = a.getColumns();
     try {
         const int scale = cols + 1;
@@ -175,18 +195,22 @@ SolveStatus Gauss::solve(const Matrix& a, const double* b, int bSize,
         }
         return storeSolution(answer[0], x, cols);
     } catch (const std::bad_alloc&) {
-        return SolveStatus::MemoryFailure;
+        throw;
     }
 }
 
 SolveStatus Cramer::solve(const Matrix& a, const double* b, int bSize,
                           double* x, int xSize) const {
-    if (!validInput(a, b, bSize, x, xSize)) return SolveStatus::InvalidInput;
-    if (a.getRows() != a.getColumns()) return SolveStatus::NotApplicable;
+    checkInput(a, b, bSize, x, xSize);
+    if (a.getRows() != a.getColumns()) {
+        throw std::domain_error("Cramer: square matrix required");
+    }
     try {
         long double det = determinant(a, b, -1);
         if (!std::isfinite(det)) return SolveStatus::NumericalFailure;
-        if (det == 0) return SolveStatus::NotApplicable;
+        if (det == 0) {
+            throw std::domain_error("Cramer: determinant is zero, division skipped");
+        }
         Table answer(1, xSize);
         for (int j = 0; j < xSize; ++j) {
             const long double numerator = determinant(a, b, j);
@@ -196,6 +220,6 @@ SolveStatus Cramer::solve(const Matrix& a, const double* b, int bSize,
         }
         return storeSolution(answer[0], x, xSize);
     } catch (const std::bad_alloc&) {
-        return SolveStatus::MemoryFailure;
+        throw;
     }
 }
