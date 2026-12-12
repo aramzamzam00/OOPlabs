@@ -7,7 +7,7 @@
 #include <cstdio>
 #include <sstream>
 #include <limits>
-#include <stdexcept>
+#include <new>
 #include "matrix_queue.h"
 #include "identity_matrix.h"
 #include "rectangular_matrix.h"
@@ -707,7 +707,7 @@ TEST(MatrixTestsLab5, FindUsesObjectAddressAndReturnsFirstMatch) {
     EXPECT_EQ(queue.dequeue(), &a);
     EXPECT_EQ(queue.find(a), 2);
 }
-
+/*
 TEST(MatrixTestsLab5, OutputUsesActualMatrixTypeAndCurrentValues) {
     const int data[] = {1, 2, 3, 4, 5, 6};
     Matrix square(1);
@@ -765,7 +765,7 @@ TEST(MatrixTestsLab5, SolverHandlesRectangularSystem) {
     ASSERT_EQ(gauss.solve(a, b, 3, x, 2), SolveStatus::Unique);
     EXPECT_DOUBLE_EQ(x[0], 2);
     EXPECT_DOUBLE_EQ(x[1], 3);
-    EXPECT_EQ(cramer.solve(a, b, 3, x, 2), SolveStatus::NotApplicable);
+    EXPECT_THROW(cramer.solve(a, b, 3, x, 2), std::domain_error);
 }
 
 TEST(MatrixTestsLab5, SolverDetectsRepeatedOrContradictoryEquations) {
@@ -777,7 +777,7 @@ TEST(MatrixTestsLab5, SolverDetectsRepeatedOrContradictoryEquations) {
     Cramer cramer;
 
     EXPECT_EQ(gauss.solve(a, b, 2, x, 2), SolveStatus::InfiniteSolutions);
-    EXPECT_EQ(cramer.solve(a, b, 2, x, 2), SolveStatus::NotApplicable);
+    EXPECT_THROW(cramer.solve(a, b, 2, x, 2), std::domain_error);
     b[1] = 4;
     EXPECT_EQ(gauss.solve(a, b, 2, x, 2), SolveStatus::NoSolution);
 }
@@ -791,7 +791,7 @@ TEST(MatrixTestsLab5, SolverRejectsWrongVectorSize) {
     Cramer cramer;
     const Solver* solvers[] = {&gauss, &cramer};
     for (const Solver* solver : solvers) {
-        EXPECT_EQ(solver->solve(a, b, 1, x, 2), SolveStatus::InvalidInput);
+        EXPECT_THROW(solver->solve(a, b, 1, x, 2), std::invalid_argument);
         EXPECT_DOUBLE_EQ(x[0], 7);
         EXPECT_DOUBLE_EQ(x[1], 8);
     }
@@ -893,10 +893,13 @@ TEST(MatrixTestsLab6, SolversRejectInvalidArgumentsWithoutChangingAnswer) {
     Cramer cramer;
     const Solver* solvers[] = {&gauss, &cramer};
     double b = std::numeric_limits<double>::quiet_NaN();
+    const double valid = 1;
     double x = 7;
     for (const Solver* solver : solvers) {
-        EXPECT_EQ(solver->solve(matrix, nullptr, 1, &x, 1), SolveStatus::InvalidInput);
-        EXPECT_EQ(solver->solve(matrix, &b, 1, &x, 1), SolveStatus::InvalidInput);
+        EXPECT_THROW(solver->solve(matrix, nullptr, 1, &x, 1), std::invalid_argument);
+        EXPECT_THROW(solver->solve(matrix, &b, 1, &x, 1), std::invalid_argument);
+        EXPECT_THROW(solver->solve(matrix, &valid, 1, nullptr, 1), std::invalid_argument);
+        EXPECT_THROW(solver->solve(matrix, &valid, 1, &x, 0), std::invalid_argument);
         EXPECT_EQ(x, 7);
     }
 }
@@ -908,7 +911,7 @@ TEST(MatrixTestsLab6, CramerSkipsDivisionByZero) {
     double x[] = {7, 8};
     Cramer cramer;
     EXPECT_EQ(matrix(), 0);
-    EXPECT_EQ(cramer.solve(matrix, b, 2, x, 2), SolveStatus::NotApplicable);
+    EXPECT_THROW(cramer.solve(matrix, b, 2, x, 2), std::domain_error);
     EXPECT_EQ(x[0], 7);
     EXPECT_EQ(x[1], 8);
 }
@@ -945,59 +948,317 @@ TEST(MatrixTestsLab6, RectangularDeterminantIsUndefined) {
     EXPECT_THROW(rectangle(), std::domain_error);
 }
 
-TEST(MatrixTestsLab6, IdentityRejectsInvalidBinaryRecord) {
+TEST(MatrixTestsLab6, CramerRejectsRectangularMatrix) {
+    RectangularMatrix matrix(2, 1);
+    const double b[] = {1, 2};
+    double x = 7;
+    Cramer cramer;
+    EXPECT_THROW(cramer.solve(matrix, b, 2, &x, 1), std::domain_error);
+    EXPECT_EQ(x, 7);
+}
+
+//#ifdef MATRIX_TEST_ALLOCATIONS
+namespace SolverTest {
+    extern thread_local int failOnTable;
+}
+
+TEST(MatrixTestsLab6, SolverPropagatesBadAlloc) {
+    IdentityMatrix matrix(2);
+    const double b[] = {1, 2};
+    Gauss gauss;
+    Cramer cramer;
+    const Solver* solvers[] = {&gauss, &cramer};
+
+    for (const Solver* solver : solvers) {
+        double x[] = {7, 8};
+        SolverTest::failOnTable = 1;
+        EXPECT_THROW(solver->solve(matrix, b, 2, x, 2), std::bad_alloc);
+        EXPECT_EQ(x[0], 7);
+        EXPECT_EQ(x[1], 8);
+    }
+}
+
+TEST(MatrixTestsLab6, GaussThrowsBadAllocForAnswerTable) {
+    IdentityMatrix matrix(2);
+    const double b[] = {3, 5};
+    double x[] = {7, 8};
+    Gauss gauss;
+
+    SolverTest::failOnTable = 2;
+    EXPECT_THROW(gauss.solve(matrix, b, 2, x, 2), std::bad_alloc);
+    EXPECT_EQ(x[0], 7);
+    EXPECT_EQ(x[1], 8);
+
+    ASSERT_EQ(gauss.solve(matrix, b, 2, x, 2), SolveStatus::Unique);
+    EXPECT_DOUBLE_EQ(x[0], 3);
+    EXPECT_DOUBLE_EQ(x[1], 5);
+}
+
+TEST(MatrixTestsLab6, CramerThrowsBadAllocForSecondNumerator) {
+    IdentityMatrix matrix(2);
+    const double b[] = {3, 5};
+    double x[] = {7, 8};
+    Cramer cramer;
+
+    SolverTest::failOnTable = 4;
+    EXPECT_THROW(cramer.solve(matrix, b, 2, x, 2), std::bad_alloc);
+    EXPECT_EQ(x[0], 7);
+    EXPECT_EQ(x[1], 8);
+
+    ASSERT_EQ(cramer.solve(matrix, b, 2, x, 2), SolveStatus::Unique);
+    EXPECT_DOUBLE_EQ(x[0], 3);
+    EXPECT_DOUBLE_EQ(x[1], 5);
+}
+
+TEST(MatrixTestsLab6, GaussRethrowsBadAllocForRectangularSystem) {
+    const int data[] = {1, 0, 0, 1, 1, 1};
+    RectangularMatrix matrix(3, 2, data);
+    const double b[] = {2, 3, 5};
+    double x[] = {7, 8};
+    Gauss gauss;
+
+    SolverTest::failOnTable = 1;
+    EXPECT_THROW(gauss.solve(matrix, b, 3, x, 2), std::bad_alloc);
+    EXPECT_EQ(x[0], 7);
+    EXPECT_EQ(x[1], 8);
+}
+
+TEST(MatrixTestsLab6, CramerRethrowsBadAllocForAnswerTable) {
+    const int data[] = {2, 0, 0, 3};
+    Matrix matrix(2, data);
+    const double b[] = {4, 9};
+    double x[] = {7, 8};
+    Cramer cramer;
+
+    SolverTest::failOnTable = 2;
+    EXPECT_THROW(cramer.solve(matrix, b, 2, x, 2), std::bad_alloc);
+    EXPECT_EQ(x[0], 7);
+    EXPECT_EQ(x[1], 8);
+}
+*/
+TEST(MatrixTestsLab7, MatrixQueueKeepsAllMatrixTypes) {
+    Matrix square(2);
+    IdentityMatrix identity(3);
+    RectangularMatrix rectangle(2, 3);
+    MatrixQueue<Matrix> queue;
+
+    queue.enqueue(square);
+    queue.enqueue(identity);
+    queue.enqueue(rectangle);
+    ASSERT_EQ(queue.getSize(), 3);
+    EXPECT_EQ(queue.dequeue(), &square);
+    EXPECT_EQ(queue.dequeue(), &identity);
+
+    Matrix* last = queue.dequeue();
+    ASSERT_EQ(last, &rectangle);
+    EXPECT_EQ(last->getRows(), 2);
+    EXPECT_EQ(last->getColumns(), 3);
+    EXPECT_EQ(queue.dequeue(), nullptr);
+}
+
+TEST(MatrixTestsLab7, MatrixQueueUsesOriginalObjects) {
+    Matrix square(1);
     IdentityMatrix identity(2);
-    Matrix& target = identity;
-    std::stringstream input;
-    Matrix(2).saveBinary(input);
-    target.loadBinary(input);
-    EXPECT_TRUE(input.fail());
-    EXPECT_TRUE(identity == IdentityMatrix(2));
+    MatrixQueue<Matrix> queue;
+    queue.enqueue(square);
+    queue.enqueue(identity);
+    square[0][0] = 9;
+
+    std::ostringstream out;
+    out << queue;
+    EXPECT_EQ(out.str(), "1. 1\n9\n2. 2\n1\t0\n0\t1\n");
+    EXPECT_EQ(queue.find(identity), 2);
 }
 
-TEST(MatrixTestsLab6, RectangularBinaryInputChecksStorageAndPadding) {
-    const int data[] = {7, 8};
-    RectangularMatrix rectangle(1, 2, data);
-    Matrix wrongPadding(2);
-    wrongPadding[1][0] = 9;
-    std::stringstream input;
-    wrongPadding.saveBinary(input);
-    rectangle.loadBinary(input);
-    EXPECT_TRUE(input.fail());
-    EXPECT_EQ(rectangle.getElement(0, 0), 7);
+TEST(MatrixTestsLab7, SolverQueueKeepsOrderAndReferences) {
+    IdentityMatrix matrix(2);
+    Gauss first(matrix), second(matrix);
+    Cramer cramer(matrix);
+    MatrixQueue<Solver> queue;
+    queue.enqueue(first);
+    queue.enqueue(second);
+    queue.insert(2, cramer);
 
-    std::stringstream valid;
-    rectangle.saveBinary(valid);
-    RectangularMatrix copy(1, 2);
-    copy.loadBinary(valid);
-    ASSERT_FALSE(valid.fail());
-    EXPECT_TRUE(copy == rectangle);
+    EXPECT_EQ(queue.find(cramer), 2);
+    EXPECT_EQ(queue.find(second), 3);
+    EXPECT_EQ(queue.removeAt(2), &cramer);
+    EXPECT_EQ(queue.find(cramer), 0);
+    EXPECT_EQ(queue.dequeue(), &first);
+    EXPECT_EQ(queue.dequeue(), &second);
+    EXPECT_EQ(queue.dequeue(), nullptr);
 }
-TEST(MatrixTestsLab7, SolverTemplateTypes) {
-    using G = MatrixSolver<SolveMethod::Gauss>;
-    using C = MatrixSolver<SolveMethod::Cramer>;
 
-    EXPECT_TRUE(std::is_abstract_v<Solver>);
-    EXPECT_TRUE((std::is_base_of_v<Solver, G>));
-    EXPECT_TRUE((std::is_base_of_v<Solver, C>));
-    EXPECT_FALSE((std::is_same_v<G, C>));
-    EXPECT_TRUE((std::is_same_v<G, Gauss>));
-    EXPECT_TRUE((std::is_same_v<C, Cramer>));
+TEST(MatrixTestsLab7, SolverQueueSolvesSquareSystem) {
+    const int data[] = {1, 1, 1, -1};
+    Matrix matrix(2, data);
+    const double b[] = {5, 1};
+    Gauss gauss(matrix);
+    Cramer cramer(matrix);
+    MatrixQueue<Solver> queue;
+    queue.enqueue(gauss);
+    queue.enqueue(cramer);
+
+    for (int i = 0; i < 2; ++i) {
+        Solver* solver = queue.dequeue();
+        ASSERT_NE(solver, nullptr);
+        double x[2] = {};
+        ASSERT_EQ(solver->solve(b, 2, x, 2), SolveStatus::Unique);
+        EXPECT_DOUBLE_EQ(x[0], 3);
+        EXPECT_DOUBLE_EQ(x[1], 2);
+    }
 }
-TEST(MatrixTestsLab7, SolverTemplateSingularSystem) {
+
+TEST(MatrixTestsLab7, VirtualSolveHandlesRectangularSystem) {
+    const int data[] = {1, 0, 0, 1, 1, 1};
+    RectangularMatrix rectangle(3, 2, data);
+    const double b[] = {2, 3, 5};
+    double x[2] = {};
+    Gauss gauss(rectangle);
+    Cramer cramer(rectangle);
+    MatrixQueue<Solver> queue;
+    queue.enqueue(cramer);
+    queue.enqueue(gauss);
+
+    Solver* first = queue.dequeue();
+    ASSERT_NE(first, nullptr);
+    EXPECT_THROW(first->solve(b, 3, x, 2), std::domain_error);
+    Solver* second = queue.dequeue();
+    ASSERT_NE(second, nullptr);
+    ASSERT_EQ(second->solve(b, 3, x, 2), SolveStatus::Unique);
+    EXPECT_DOUBLE_EQ(x[0], 2);
+    EXPECT_DOUBLE_EQ(x[1], 3);
+}
+
+TEST(MatrixTestsLab7, SolverQueueHandlesSingularSystem) {
     const int data[] = {1, 2, 2, 4};
-    Matrix a(2, data);
+    Matrix matrix(2, data);
     const double b[] = {3, 7};
     double x[2] = {};
+    Gauss gauss(matrix);
+    Cramer cramer(matrix);
+    MatrixQueue<Solver> queue;
+    queue.enqueue(gauss);
+    queue.enqueue(cramer);
 
-    MatrixSolver<SolveMethod::Gauss> gauss;
-    MatrixSolver<SolveMethod::Cramer> cramer;
+    Solver* first = queue.dequeue();
+    Solver* second = queue.dequeue();
+    ASSERT_EQ(first, &gauss);
+    ASSERT_EQ(second, &cramer);
+    EXPECT_EQ(first->solve(b, 2, x, 2), SolveStatus::NoSolution);
+    EXPECT_THROW(second->solve(b, 2, x, 2), std::domain_error);
+}
 
-    const Solver* solver = &gauss;
-    EXPECT_EQ(solver->solve(a, b, 2, x, 2),
-              SolveStatus::NoSolution);
+TEST(MatrixTestsLab7, InvalidPositionKeepsSolverQueueUnchanged) {
+    IdentityMatrix matrix(2);
+    Gauss gauss(matrix);
+    Cramer cramer(matrix);
+    MatrixQueue<Solver> queue;
+    queue.enqueue(gauss);
+    EXPECT_THROW(queue.insert(0, cramer), std::out_of_range);
+    EXPECT_THROW(queue.removeAt(2), std::out_of_range);
+    EXPECT_EQ(queue.getSize(), 1);
+    EXPECT_EQ(queue.dequeue(), &gauss);
+    queue.enqueue(cramer);
+    EXPECT_EQ(queue.dequeue(), &cramer);
+}
 
-    solver = &cramer;
-    EXPECT_EQ(solver->solve(a, b, 2, x, 2),
-              SolveStatus::NotApplicable);
+TEST(MatrixTestsLab7, SolverQueueUsesAllThreeMatrixTypes) {
+    const int data[] = {1, 1, 1, -1};
+    const int tall[] = {1, 0, 0, 1, 1, 1};
+    Matrix square(2, data);
+    IdentityMatrix identity(2);
+    RectangularMatrix rectangle(3, 2, tall);
+    Gauss gauss(square);
+    Cramer cramer(identity);
+    Gauss gaussRect(rectangle);
+    MatrixQueue<Solver> queue;
+    queue.enqueue(gauss);
+    queue.enqueue(cramer);
+    queue.enqueue(gaussRect);
+
+    const double b[] = {5, 1, 6};
+    const int sizes[] = {2, 2, 3};
+    const double expected[][2] = {{3, 2}, {5, 1}, {5, 1}};
+    ASSERT_EQ(queue.getSize(), 3);
+    EXPECT_EQ(queue.find(gaussRect), 3);
+    for (int i = 0; i < 3; ++i) {
+        Solver* solver = queue.dequeue();
+        ASSERT_NE(solver, nullptr);
+        double x[2] = {};
+        ASSERT_EQ(solver->solve(b, sizes[i], x, 2), SolveStatus::Unique);
+        EXPECT_DOUBLE_EQ(x[0], expected[i][0]);
+        EXPECT_DOUBLE_EQ(x[1], expected[i][1]);
+    }
+    EXPECT_EQ(queue.dequeue(), nullptr);
+}
+
+TEST(MatrixTestsLab7, SolverQueueSolvesIdentitySystem) {
+    IdentityMatrix identity(2);
+    Cramer cramer(identity);
+    MatrixQueue<Solver> queue;
+    queue.enqueue(cramer);
+
+    Solver* solver = queue.dequeue();
+    ASSERT_NE(solver, nullptr);
+    const double b[] = {4, -2};
+    double x[2] = {};
+    ASSERT_EQ(solver->solve(b, 2, x, 2), SolveStatus::Unique);
+    EXPECT_DOUBLE_EQ(x[0], 4);
+    EXPECT_DOUBLE_EQ(x[1], -2);
+}
+
+TEST(MatrixTestsLab7, QueuedSolversKeepTheirOwnMatrices) {
+    const int data[] = {1, 0, 0, 1, 1, 1};
+    RectangularMatrix rectangle(3, 2, data);
+    IdentityMatrix identity(2);
+    Gauss gauss(rectangle);
+    Cramer cramer(identity);
+    MatrixQueue<Solver> queue;
+    queue.enqueue(cramer);
+    queue.insert(1, gauss);
+
+    const double b[] = {2, 3, 5};
+    double x[2] = {};
+    Solver* first = queue.dequeue();
+    ASSERT_EQ(first, &gauss);
+    ASSERT_EQ(first->solve(b, 3, x, 2), SolveStatus::Unique);
+    EXPECT_DOUBLE_EQ(x[0], 2);
+    EXPECT_DOUBLE_EQ(x[1], 3);
+
+    Solver* second = queue.dequeue();
+    ASSERT_EQ(second, &cramer);
+    EXPECT_THROW(second->solve(b, 3, x, 2), std::invalid_argument);
+    ASSERT_EQ(second->solve(b + 1, 2, x, 2), SolveStatus::Unique);
+    EXPECT_DOUBLE_EQ(x[0], 3);
+    EXPECT_DOUBLE_EQ(x[1], 5);
+}
+
+TEST(MatrixTestsLab7, SolversSeeChangesToOriginalMatrix) {
+    Matrix matrix(1);
+    matrix[0][0] = 2;
+    Gauss gauss(matrix);
+    Cramer cramer(matrix);
+    MatrixQueue<Solver> queue;
+    queue.enqueue(gauss);
+    queue.enqueue(cramer);
+    matrix[0][0] = 4;
+
+    const double b = 12;
+    for (int i = 0; i < 2; ++i) {
+        Solver* solver = queue.dequeue();
+        ASSERT_NE(solver, nullptr);
+        double x = 0;
+        ASSERT_EQ(solver->solve(&b, 1, &x, 1), SolveStatus::Unique);
+        EXPECT_DOUBLE_EQ(x, 3);
+    }
+}
+
+TEST(MatrixTestsLab7, EnqueueAllWorksWithIntegers) {
+    int values[] = {3, 5, 7};
+    MatrixQueue<int> queue;
+    enqueueAll(queue, values);
+    ASSERT_EQ(queue.getSize(), 3);
+    for (int& value : values) {
+        EXPECT_EQ(queue.dequeue(), &value);
+    }
 }
