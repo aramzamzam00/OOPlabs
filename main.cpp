@@ -1,5 +1,5 @@
 #include <iostream>
-#include <memory_resource>
+#include <limits>
 #include <new>
 #include <stdexcept>
 #include <gtest/gtest.h>
@@ -8,42 +8,76 @@
 #include "matrix_queue.h"
 #include "solver.h"
 
-// Лаба4
+static void demonstrateExceptions() {
+    const int data[] = {1, 2, 2, 4};
+    Matrix matrix(2, data);
+    MatrixQueue queue;
+    queue.enqueue(matrix);
+
+    try {
+        Matrix invalid(-1);
+    } catch (const std::invalid_argument& error) {
+        std::cerr << error.what() << '\n';
+    }
+
+    try {
+        std::cout << matrix.getElement(0, 2) << '\n';
+    } catch (const std::out_of_range& error) {
+        std::cerr << error.what() << '\n';
+    }
+
+    try {
+        std::cout << matrix + Matrix(3);
+    } catch (const std::invalid_argument& error) {
+        std::cerr << error.what() << '\n';
+    }
+
+    try {
+        queue.removeAt(2);
+    } catch (const std::out_of_range& error) {
+        std::cerr << error.what() << '\n';
+    }
+
+    try {
+        throw std::bad_alloc();
+    } catch (const std::bad_alloc& error) {
+        std::cerr << "Simulated allocation failure: " << error.what() << '\n';
+    }
+
+    const double b[] = {3, 6};
+    double x[2];
+    Cramer cramer;
+    const Solver& solver = cramer;
+    const SolveStatus status = solver.solve(matrix, b, 2, x, 2);
+    if (status == SolveStatus::NotApplicable) {
+        std::cout << "Cramer: determinant is zero, division skipped.\n";
+    } else if (status == SolveStatus::MemoryFailure) {
+        std::cerr << "Cramer: not enough memory\n";
+    } else {
+        std::cerr << "Cramer: unexpected result for a singular matrix\n";
+    }
+
+    try {
+        std::cout << matrix.multiplyByNumber(std::numeric_limits<int>::max());
+    } catch (const std::overflow_error& error) {
+        std::cerr << error.what() << '\n';
+    }
+
+    std::cout << "After handling errors, the queued matrix multiplied by 2:\n";
+    std::cout << queue.dequeue()->multiplyByNumber(2);
+}
 
 int main(int argc, char** argv) {
     try {
-        demonstrateRectangularMatrix();
-        demonstrateMatrixQueue();
-        demonstrateSolver();
-
-        Matrix matrix(2);
-        matrix[0][0] = 8;
-
-        try {
-            std::cout << matrix.getElement(0, 2) << '\n';
-        } catch (const std::out_of_range& error) {
-            std::cout << error.what() << '\n';
-        }
-
-        try {
-            const int divisor = matrix.getElement(0, 1);
-            if (divisor == 0) {
-                throw std::domain_error("Division by zero");
-            }
-            std::cout << matrix.getElement(0, 0) / divisor << '\n';
-        } catch (const std::domain_error& error) {
-            std::cout << error.what() << '\n';
-        }
-
-        try {
-            (void)std::pmr::null_memory_resource()->allocate(sizeof(int));
-        } catch (const std::bad_alloc&) {
-            std::cout << "Not enough memory in the demonstration allocator\n";
-        }
-
-        std::cout << "Matrix after handling exceptions:\n" << matrix;
+        //demonstrateRectangularMatrix();
+        //demonstrateMatrixQueue();
+        //demonstrateSolver();
+        demonstrateExceptions();
     } catch (const std::bad_alloc&) {
         std::cerr << "Not enough memory to continue\n";
+        return 1;
+    } catch (const std::exception& error) {
+        std::cerr << error.what() << '\n';
         return 1;
     }
 

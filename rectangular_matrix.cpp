@@ -2,6 +2,7 @@
 #include <iostream>
 #include <new>
 #include <stdexcept>
+#include <utility>
 
 static int storageDimension(int rows, int columns) {
     if (rows <= 0 || columns <= 0) {
@@ -42,7 +43,7 @@ void RectangularMatrix::checkIndex(int row, int col) const {
 
 int RectangularMatrix::getElement(int row, int col) const {
     checkIndex(row, col);
-    return Matrix::getElement(row, col);
+    return (*this)[row][col];
 }
 
 RectangularMatrix RectangularMatrix::setElement(int row, int col, int value) const {

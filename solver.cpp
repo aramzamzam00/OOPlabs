@@ -1,10 +1,12 @@
 #include "solver.h"
+#include "matrix.h"
 #include "identity_matrix.h"
 #include "rectangular_matrix.h"
 #include <cmath>
 #include <cstddef>
 #include <iostream>
 #include <limits>
+#include <new>
 #include <utility>
 
 namespace {
@@ -65,81 +67,33 @@ namespace {
                 return std::numeric_limits<long double>::quiet_NaN();
             for (int i = col + 1; i < n; ++i) {
                 long double factor = t[i][col] / t[col][col];
-                for (int j = col + 1; j < n; ++j) t[i][j] -= factor * t[col][j];
+                for (int j = col + 1; j < n; ++j) {
+                    t[i][j] -= factor * t[col][j];
+                    if (!std::isfinite(t[i][j])) return std::numeric_limits<long double>::quiet_NaN();
+                }
             }
         }
         return det;
     }
-}
 
-SolveStatus Solver::solve(const Matrix& a, const double* b, int bSize,
-                          double* x, int xSize, SolveMethod method) const {
-    int rows = a.getRows(), cols = a.getColumns();
-    if (!b || !x || rows <= 0 || cols <= 0 || bSize != rows || xSize != cols)
-        return SolveStatus::InvalidInput;
-
-    Table answer(1, cols);
-    SolveStatus status;
-    switch (method) {
-        case SolveMethod::Gauss: status = solveGauss(a, b, answer[0]); break;
-        case SolveMethod::Cramer: status = solveCramer(a, b, answer[0]); break;
-        default: return SolveStatus::Unsupported;
-    }
-    if (status != SolveStatus::Unique) return status;
-    for (int j = 0; j < cols; ++j) {
-        if (!std::isfinite(answer[0][j]) ||
-            std::fabs(answer[0][j]) > std::numeric_limits<double>::max())
-            return SolveStatus::NumericalFailure;
-    }
-    for (int j = 0; j < cols; ++j) x[j] = static_cast<double>(answer[0][j]);
-    return SolveStatus::Unique;
-}
-
-SolveStatus Solver::solveGauss(const Matrix& a, const double* b, long double* x) const {
-    const int rows = a.getRows(), cols = a.getColumns();
-    const int scale = cols + 1;
-    Table t(rows, cols + 2);
-    for (int i = 0; i < rows; ++i) {
-        for (int j = 0; j < cols; ++j) t[i][j] = a.getElement(i, j);
-        t[i][cols] = b[i];
-        t[i][scale] = std::fabs(b[i]);
-    }
-
-    int rank = 0;
-    for (int col = 0; col < cols && rank < rows; ++col) {
-        int pivot = findPivot(t, rows, rank, col);
-        if (pivot < 0) continue;
-        swapRows(t, rank, pivot, cols + 2);
-        for (int i = rank + 1; i < rows; ++i) {
-            long double factor = t[i][col] / t[rank][col];
-            t[i][col] = 0;
-            for (int j = col + 1; j <= cols; ++j) t[i][j] -= factor * t[rank][j];
-            t[i][scale] += std::fabs(factor) * t[rank][scale];
+    bool validInput(const Matrix& a, const double* b, int bSize, const double* x, int xSize) {
+        if (!b || !x || a.getRows() <= 0 || a.getColumns() <= 0 ||
+            a.getRows() > a.getDimension() || a.getColumns() > a.getDimension() ||
+            bSize != a.getRows() || xSize != a.getColumns()) return false;
+        for (int i = 0; i < bSize; ++i) {
+            if (!std::isfinite(b[i])) return false;
         }
-        ++rank;
+        return true;
     }
 
-    for (int i = rank; i < rows; ++i) {
-        if (std::fabs(t[i][cols]) > tolerance(rows) * t[i][scale])
-            return SolveStatus::NoSolution;
+    SolveStatus storeSolution(const long double* answer, double* x, int size) {
+        for (int i = 0; i < size; ++i) {
+            if (!std::isfinite(answer[i]) || std::fabs(answer[i]) > std::numeric_limits<double>::max())
+                return SolveStatus::NumericalFailure;
+        }
+        for (int i = 0; i < size; ++i) x[i] = static_cast<double>(answer[i]);
+        return SolveStatus::Unique;
     }
-    if (rank < cols) return SolveStatus::InfiniteSolutions;
-
-    for (int i = cols - 1; i >= 0; --i) {
-        long double value = t[i][cols];
-        for (int j = i + 1; j < cols; ++j) value -= t[i][j] * x[j];
-        x[i] = value / t[i][i];
-    }
-    return SolveStatus::Unique;
-}
-
-SolveStatus Solver::solveCramer(const Matrix& a, const double* b, long double* x) const {
-    if (a.getRows() != a.getColumns()) return SolveStatus::NotApplicable;
-    long double det = determinant(a, b, -1);
-    if (!std::isfinite(det)) return SolveStatus::NumericalFailure;
-    if (det == 0) return SolveStatus::NotApplicable;
-    for (int j = 0; j < a.getColumns(); ++j) x[j] = determinant(a, b, j) / det;
-    return SolveStatus::Unique;
 }
 
 void demonstrateSolver() {
@@ -148,20 +102,100 @@ void demonstrateSolver() {
     Matrix square(2, data);
     IdentityMatrix identity(2);
     RectangularMatrix rectangle(3, 2, tall);
-    Solver solver;
-    const Matrix& base = solver;
+    Gauss gauss;
+    Cramer cramer;
+    const Solver* solvers[] = {&gauss, &cramer};
+    const char* methods[] = {"Gauss", "Cramer"};
     const double b[] = {1, 1.5, 2.5};
     double x[2];
 
     const Matrix* matrices[] = {&square, &identity, &rectangle};
     const char* names[] = {"Square", "Identity", "Rectangular"};
     for (int i = 0; i < 3; ++i) {
-        for (SolveMethod method : {SolveMethod::Gauss, SolveMethod::Cramer}) {
-            std::cout << names[i] << (method == SolveMethod::Gauss ? " / Gauss: " : " / Cramer: ");
-            SolveStatus status = base.solve(*matrices[i], b, matrices[i]->getRows(), x, 2, method);
+        for (int j = 0; j < 2; ++j) {
+            const Solver& solver = *solvers[j];
+            std::cout << names[i] << " / " << methods[j] << ": ";
+            SolveStatus status = solver.solve(*matrices[i], b, matrices[i]->getRows(), x, 2);
             if (status == SolveStatus::Unique) std::cout << x[0] << ' ' << x[1] << '\n';
             else if (status == SolveStatus::NotApplicable) std::cout << "method not applicable\n";
+            else if (status == SolveStatus::MemoryFailure) std::cerr << "Not enough memory to solve the system\n";
+            else if (status == SolveStatus::NumericalFailure) std::cerr << "Numerical error\n";
+            else if (status == SolveStatus::InvalidInput) std::cerr << "Invalid system parameters\n";
             else std::cout << "no unique result\n";
         }
+    }
+}
+
+// Лаба4
+
+SolveStatus Gauss::solve(const Matrix& a, const double* b, int bSize,
+                         double* x, int xSize) const {
+    if (!validInput(a, b, bSize, x, xSize)) return SolveStatus::InvalidInput;
+    const int rows = a.getRows(), cols = a.getColumns();
+    try {
+        const int scale = cols + 1;
+        Table t(rows, cols + 2);
+        for (int i = 0; i < rows; ++i) {
+            for (int j = 0; j < cols; ++j) t[i][j] = a.getElement(i, j);
+            t[i][cols] = b[i];
+            t[i][scale] = std::fabs(b[i]);
+        }
+
+        int rank = 0;
+        for (int col = 0; col < cols && rank < rows; ++col) {
+            int pivot = findPivot(t, rows, rank, col);
+            if (pivot < 0) continue;
+            swapRows(t, rank, pivot, cols + 2);
+            for (int i = rank + 1; i < rows; ++i) {
+                long double factor = t[i][col] / t[rank][col];
+                t[i][col] = 0;
+                for (int j = col + 1; j <= cols; ++j) {
+                    t[i][j] -= factor * t[rank][j];
+                    if (!std::isfinite(t[i][j])) return SolveStatus::NumericalFailure;
+                }
+                t[i][scale] += std::fabs(factor) * t[rank][scale];
+                if (!std::isfinite(t[i][scale])) return SolveStatus::NumericalFailure;
+            }
+            ++rank;
+        }
+
+        for (int i = rank; i < rows; ++i) {
+            if (std::fabs(t[i][cols]) > tolerance(rows) * t[i][scale])
+                return SolveStatus::NoSolution;
+        }
+        if (rank < cols) return SolveStatus::InfiniteSolutions;
+
+        Table answer(1, cols);
+        for (int i = cols - 1; i >= 0; --i) {
+            long double value = t[i][cols];
+            for (int j = i + 1; j < cols; ++j) value -= t[i][j] * answer[0][j];
+            if (t[i][i] == 0 || !std::isfinite(value)) return SolveStatus::NumericalFailure;
+            answer[0][i] = value / t[i][i];
+            if (!std::isfinite(answer[0][i])) return SolveStatus::NumericalFailure;
+        }
+        return storeSolution(answer[0], x, cols);
+    } catch (const std::bad_alloc&) {
+        return SolveStatus::MemoryFailure;
+    }
+}
+
+SolveStatus Cramer::solve(const Matrix& a, const double* b, int bSize,
+                          double* x, int xSize) const {
+    if (!validInput(a, b, bSize, x, xSize)) return SolveStatus::InvalidInput;
+    if (a.getRows() != a.getColumns()) return SolveStatus::NotApplicable;
+    try {
+        long double det = determinant(a, b, -1);
+        if (!std::isfinite(det)) return SolveStatus::NumericalFailure;
+        if (det == 0) return SolveStatus::NotApplicable;
+        Table answer(1, xSize);
+        for (int j = 0; j < xSize; ++j) {
+            const long double numerator = determinant(a, b, j);
+            if (!std::isfinite(numerator)) return SolveStatus::NumericalFailure;
+            answer[0][j] = numerator / det;
+            if (!std::isfinite(answer[0][j])) return SolveStatus::NumericalFailure;
+        }
+        return storeSolution(answer[0], x, xSize);
+    } catch (const std::bad_alloc&) {
+        return SolveStatus::MemoryFailure;
     }
 }

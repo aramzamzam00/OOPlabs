@@ -13,6 +13,33 @@ static int indexOf(int row, int col, int dim) {
     return row * dim + col;
 }
 
+static int checkedIndex(const Matrix& matrix, int row, int col) {
+    const int dim = matrix.getDimension();
+    if (row < 0 || col < 0 || row >= dim || col >= dim ||
+        row >= matrix.getRows() || col >= matrix.getColumns()) {
+        throw std::out_of_range("Matrix index out of range");
+    }
+    return indexOf(row, col, dim);
+}
+
+static int checkedInt(long long value) {
+    if (value < std::numeric_limits<int>::min() || value > std::numeric_limits<int>::max()) {
+        throw std::overflow_error("Matrix result is outside the int range");
+    }
+    return static_cast<int>(value);
+}
+
+static long long checkedProduct(long long a, long long b) {
+    const long long low = std::numeric_limits<long long>::min();
+    const long long high = std::numeric_limits<long long>::max();
+    if ((a > 0 && (b > high / a || b < low / a)) ||
+        (a < 0 && b > 0 && a < low / b) ||
+        (a < 0 && b < 0 && a < high / b)) {
+        throw std::overflow_error("Determinant product overflow");
+    }
+    return a * b;
+}
+
 static const char textFileName[] = MATRIX_PROJECT_DIR "/matrices.txt";
 static const char binaryFileName[] = MATRIX_PROJECT_DIR "/matrices.bin";
 
@@ -143,13 +170,13 @@ Matrix Matrix::setElements(const int* newElements) const {
 }
 
 int Matrix::getElement(int row, int col) const {
-    return elements[indexOf(row, col, dimension)];
+    return elements[checkedIndex(*this, row, col)];
 }
 
 Matrix Matrix::setElement(int row, int col, int value) const {
+    const int index = checkedIndex(*this, row, col);
     Matrix result(*this);
-
-    result.elements[indexOf(row, col, dimension)] = value;
+    result.elements[index] = value;
 
     return result;
 }
@@ -170,23 +197,24 @@ Matrix Matrix::transpose() const {
 }
 
 Matrix Matrix::add(const Matrix& other) const {
-    if (dimension != other.dimension) {
+    if (dimension != other.dimension || getRows() != other.getRows() ||
+        getColumns() != other.getColumns()) {
         throw std::invalid_argument(
-            "summary: different matrix dimensions"
+            "Cannot add matrices of different sizes"
         );
     }
 
     Matrix result(dimension);
 
     for (int i = 0; i < dimension * dimension; ++i) {
-        result.elements[i] = elements[i] + other.elements[i];
+        result.elements[i] = checkedInt(static_cast<long long>(elements[i]) + other.elements[i]);
     }
 
     return result;
 }
 
 Matrix Matrix::multiply(const Matrix& other) const {
-    if (dimension != other.dimension) {
+    if (dimension != other.dimension || getColumns() != other.getRows()) {
         throw std::invalid_argument(
             "matrixMultiply: different matrix dimensions"
         );
@@ -196,14 +224,19 @@ Matrix Matrix::multiply(const Matrix& other) const {
 
     for (int i = 0; i < dimension; ++i) {
         for (int j = 0; j < dimension; ++j) {
-            int sum = 0;
+            long long sum = 0;
 
             for (int k = 0; k < dimension; ++k) {
-                sum += elements[indexOf(i, k, dimension)] *
-                       other.elements[indexOf(k, j, dimension)];
+                const long long left = elements[indexOf(i, k, dimension)];
+                const long long product = left * other.elements[indexOf(k, j, dimension)];
+                if ((product > 0 && sum > std::numeric_limits<long long>::max() - product) ||
+                    (product < 0 && sum < std::numeric_limits<long long>::min() - product)) {
+                    throw std::overflow_error("Matrix multiplication sum overflow");
+                }
+                sum += product;
             }
 
-            result.elements[indexOf(i, j, dimension)] = sum;
+            result.elements[indexOf(i, j, dimension)] = checkedInt(sum);
         }
     }
 
@@ -214,7 +247,7 @@ Matrix Matrix::multiplyByNumber(int number) const {
     Matrix result(dimension);
 
     for (int i = 0; i < dimension * dimension; ++i) {
-        result.elements[i] = elements[i] * number;
+        result.elements[i] = checkedInt(static_cast<long long>(elements[i]) * number);
     }
 
     return result;
@@ -230,7 +263,9 @@ Matrix operator-(
     const Matrix& leftMatrix,
     const Matrix& rightMatrix
 ) {
-    if (leftMatrix.dimension != rightMatrix.dimension) {
+    if (leftMatrix.dimension != rightMatrix.dimension ||
+        leftMatrix.getRows() != rightMatrix.getRows() ||
+        leftMatrix.getColumns() != rightMatrix.getColumns()) {
         throw std::invalid_argument(
             "operator-: different matrix dimensions"
         );
@@ -242,7 +277,7 @@ Matrix operator-(
          i < leftMatrix.dimension * leftMatrix.dimension;
          ++i) {
         result.elements[i] =
-            leftMatrix.elements[i] - rightMatrix.elements[i];
+            checkedInt(static_cast<long long>(leftMatrix.elements[i]) - rightMatrix.elements[i]);
     }
 
     return result;
@@ -268,120 +303,7 @@ const int* Matrix::operator[](int row) const {
     return elements + row * dimension;
 }
 
-int Matrix::operator()() const {
-    if (dimension == 0) {
-        throw std::invalid_argument("determinant: empty matrix");
-    }
-
-    const int n = dimension;
-
-    long long* a = new long long[n * n];
-
-    for (int i = 0; i < n * n; ++i) {
-        a[i] = elements[i];
-    }
-
-    long long prev = 1;
-    int sign = 1;
-
-    for (int k = 0; k < n - 1; ++k) {
-        if (a[indexOf(k, k, n)] == 0) {
-            int swapRow = -1;
-
-            for (int i = k + 1; i < n; ++i) {
-                if (a[indexOf(i, k, n)] != 0) {
-                    swapRow = i;
-                    break;
-                }
-            }
-
-            if (swapRow == -1) {
-                delete[] a;
-                return 0;
-            }
-
-            for (int j = 0; j < n; ++j) {
-                long long tmp = a[indexOf(k, j, n)];
-
-                a[indexOf(k, j, n)] =
-                    a[indexOf(swapRow, j, n)];
-
-                a[indexOf(swapRow, j, n)] = tmp;
-            }
-
-            sign = -sign;
-        }
-
-        for (int i = k + 1; i < n; ++i) {
-            for (int j = k + 1; j < n; ++j) {
-                a[indexOf(i, j, n)] =
-                    (
-                        a[indexOf(i, j, n)] *
-                        a[indexOf(k, k, n)] -
-                        a[indexOf(i, k, n)] *
-                        a[indexOf(k, j, n)]
-                    ) / prev;
-            }
-        }
-
-        prev = a[indexOf(k, k, n)];
-    }
-
-    long long det = sign * a[indexOf(n - 1, n - 1, n)];
-
-    delete[] a;
-
-    return static_cast<int>(det);
-}
-
 // Лабораторная 3
-
-void Matrix::readValues(std::istream& in, Matrix& values, int rows, int columns, bool binary) {
-    const int n = rows > columns ? rows : columns;
-    if (!in || rows <= 0 || columns <= 0 || n > std::numeric_limits<int>::max() / n) {
-        in.setstate(std::ios::failbit);
-        return;
-    }
-
-    Matrix temporary;
-    int used = 0;
-    int side = n < 8 ? n : 8;
-
-    try {
-        while (used < rows * columns) {
-            Matrix next(side);
-            int* data = next[0];
-            const int* previous = temporary.getElements();
-            for (int i = 0; i < used; ++i) {
-                data[i] = previous[i];
-            }
-
-            const int end = side * side < rows * columns ? side * side : rows * columns;
-            if (binary) {
-                in.read(reinterpret_cast<char*>(data + used),
-                        static_cast<std::streamsize>(sizeof(int)) * (end - used));
-            } else {
-                for (int i = used; i < end && in; ++i) {
-                    in >> data[i];
-                }
-            }
-            if (!in) {
-                return;
-            }
-            temporary = std::move(next);
-            used = end;
-            side *= 2;
-            if (side > n) {
-                side = n;
-            }
-        }
-    } catch (const std::bad_alloc&) {
-        in.setstate(std::ios::failbit);
-        return;
-    }
-
-    values = std::move(temporary);
-}
 
 void Matrix::saveBinary(std::ostream& out) const {
     if (dimension <= 0) {
@@ -408,27 +330,7 @@ void Matrix::loadBinary(std::istream& in) {
     }
 }
 
-static bool saveRecords(const char* path, const Matrix* items, int count, bool binary) {
-    if (count < 0 || (count > 0 && !items)) {
-        return false;
-    }
-    for (int i = 0; i < count; ++i) {
-        if (items[i].getDimension() == 0) {
-            return false;
-        }
-    }
-
-    std::ofstream out(path, binary ? std::ios::binary | std::ios::app : std::ios::app);
-    for (int i = 0; i < count && out; ++i) {
-        if (binary) {
-            items[i].saveBinary(out);
-        } else {
-            out << '\n' << items[i];
-        }
-    }
-    out.close();
-    return !out.fail();
-}
+static bool saveRecords(const char* path, const Matrix* items, int count, bool binary);
 
 bool saveText(const Matrix* items, int count, const char* path) {
     return saveRecords(path ? path : textFileName, items, count, false);
@@ -440,57 +342,7 @@ bool saveBinary(const Matrix* items, int count, const char* path) {
 
 // Загрузка всех матриц из файла
 
-static Matrix* loadRecords(const char* path, int& count, bool binary) {
-    count = 0;
-    std::ifstream in(path, binary ? std::ios::binary : std::ios::in);
-    Matrix* items = nullptr;
-    int capacity = 0;
-
-    try {
-        while (in) {
-            if (!binary) {
-                in >> std::ws;
-            }
-            if (in.peek() == std::char_traits<char>::eof()) {
-                if (in.eof() && !in.bad()) {
-                    return items;
-                }
-                break;
-            }
-
-            Matrix current;
-            if (binary) {
-                current.loadBinary(in);
-            } else {
-                in >> current;
-            }
-            if (!in) {
-                break;
-            }
-
-            if (count == capacity) {
-                if (capacity > std::numeric_limits<int>::max() / 2) {
-                    break;
-                }
-                capacity = capacity == 0 ? 4 : capacity * 2;
-                Matrix* larger = new Matrix[capacity];
-                for (int i = 0; i < count; ++i) {
-                    larger[i] = std::move(items[i]);
-                }
-                delete[] items;
-                items = larger;
-            }
-            items[count++] = std::move(current);
-        }
-    } catch (const std::bad_alloc&) {
-        in.setstate(std::ios::failbit);
-    }
-
-    delete[] items;
-    count = -1;
-    std::cerr << "Cannot read matrix file: " << path << '\n';
-    return nullptr;
-}
+static Matrix* loadRecords(const char* path, int& count, bool binary);
 
 Matrix* loadText(int& count, const char* path) {
     return loadRecords(path ? path : textFileName, count, false);
@@ -567,14 +419,13 @@ bool operator==(
     const Matrix& leftMatrix,
     const Matrix& rightMatrix
 ) {
-    if (leftMatrix.getDimension() != rightMatrix.getDimension()) {
+    if (leftMatrix.getRows() != rightMatrix.getRows() ||
+        leftMatrix.getColumns() != rightMatrix.getColumns()) {
         return false;
     }
 
-    const int n = leftMatrix.getDimension();
-
-    for (int i = 0; i < n; ++i) {
-        for (int j = 0; j < n; ++j) {
+    for (int i = 0; i < leftMatrix.getRows(); ++i) {
+        for (int j = 0; j < leftMatrix.getColumns(); ++j) {
             if (leftMatrix.getElement(i, j) !=
                 rightMatrix.getElement(i, j)) {
                 return false;
@@ -613,9 +464,11 @@ char* Matrix::formatElements() const {
         return empty;
     }
 
-    std::size_t maxLen =
-        static_cast<std::size_t>(dimension) *
-        dimension * 12 + 1;
+    const std::size_t count = static_cast<std::size_t>(dimension) * dimension;
+    if (count > (std::numeric_limits<std::size_t>::max() - 1) / 12) {
+        throw std::overflow_error("Matrix text is too large");
+    }
+    const std::size_t maxLen = count * 12 + 1;
 
     char* buffer = new char[maxLen];
     std::size_t pos = 0;
@@ -680,4 +533,223 @@ void Matrix::writeTo(std::ostream& out) const {
 
         out << '\n';
     }
+}
+
+// Лаба4
+
+int Matrix::operator()() const {
+    if (dimension == 0) {
+        throw std::invalid_argument("determinant: empty matrix");
+    }
+
+    if (getRows() != getColumns()) {
+        throw std::domain_error("determinant: square matrix required");
+    }
+    const int n = dimension;
+
+    long long* a = new long long[n * n];
+
+    int result;
+    try {
+        for (int i = 0; i < n * n; ++i) {
+            a[i] = elements[i];
+        }
+
+        long long prev = 1;
+        int sign = 1;
+
+        for (int k = 0; k < n - 1; ++k) {
+            if (a[indexOf(k, k, n)] == 0) {
+                int swapRow = -1;
+
+                for (int i = k + 1; i < n; ++i) {
+                    if (a[indexOf(i, k, n)] != 0) {
+                        swapRow = i;
+                        break;
+                    }
+                }
+
+                if (swapRow == -1) {
+                    delete[] a;
+                    return 0;
+                }
+
+                for (int j = 0; j < n; ++j) {
+                    long long tmp = a[indexOf(k, j, n)];
+
+                    a[indexOf(k, j, n)] =
+                        a[indexOf(swapRow, j, n)];
+
+                    a[indexOf(swapRow, j, n)] = tmp;
+                }
+
+                sign = -sign;
+            }
+
+            if (prev == 0) {
+                throw std::domain_error("Zero divisor in determinant");
+            }
+            for (int i = k + 1; i < n; ++i) {
+                for (int j = k + 1; j < n; ++j) {
+                    const long long left = checkedProduct(a[indexOf(i, j, n)], a[indexOf(k, k, n)]);
+                    const long long right = checkedProduct(a[indexOf(i, k, n)], a[indexOf(k, j, n)]);
+                    if ((right > 0 && left < std::numeric_limits<long long>::min() + right) ||
+                        (right < 0 && left > std::numeric_limits<long long>::max() + right)) {
+                        throw std::overflow_error("Determinant subtraction overflow");
+                    }
+                    const long long numerator = left - right;
+                    if (prev == -1 && numerator == std::numeric_limits<long long>::min()) {
+                        throw std::overflow_error("Determinant division overflow");
+                    }
+                    a[indexOf(i, j, n)] = numerator / prev;
+                }
+            }
+
+            prev = a[indexOf(k, k, n)];
+        }
+
+        result = checkedInt(checkedProduct(sign, a[indexOf(n - 1, n - 1, n)]));
+    } catch (...) {
+        delete[] a;
+        throw;
+    }
+    delete[] a;
+    return result;
+}
+
+void Matrix::readValues(std::istream& in, Matrix& values, int rows, int columns, bool binary) {
+    const int n = rows > columns ? rows : columns;
+    if (!in || rows <= 0 || columns <= 0 || n > std::numeric_limits<int>::max() / n) {
+        in.setstate(std::ios::failbit);
+        return;
+    }
+
+    Matrix temporary;
+    int used = 0;
+    int side = n < 8 ? n : 8;
+
+    try {
+        while (used < rows * columns) {
+            Matrix next(side);
+            int* data = next[0];
+            const int* previous = temporary.getElements();
+            for (int i = 0; i < used; ++i) {
+                data[i] = previous[i];
+            }
+
+            const int end = side * side < rows * columns ? side * side : rows * columns;
+            if (binary) {
+                in.read(reinterpret_cast<char*>(data + used),
+                        static_cast<std::streamsize>(sizeof(int)) * (end - used));
+            } else {
+                for (int i = used; i < end && in; ++i) {
+                    in >> data[i];
+                }
+            }
+            if (!in) {
+                return;
+            }
+            temporary = std::move(next);
+            used = end;
+            side *= 2;
+            if (side > n) {
+                side = n;
+            }
+        }
+    } catch (const std::bad_alloc&) {
+        in.setstate(std::ios::failbit);
+        return;
+    }
+
+    values = std::move(temporary);
+}
+
+static bool saveRecords(const char* path, const Matrix* items, int count, bool binary) {
+    if (count < 0 || (count > 0 && !items)) {
+        return false;
+    }
+    for (int i = 0; i < count; ++i) {
+        if (items[i].getDimension() == 0) {
+            return false;
+        }
+    }
+
+    try {
+        std::ofstream out(path, binary ? std::ios::binary | std::ios::app : std::ios::app);
+        for (int i = 0; i < count && out; ++i) {
+            if (binary) {
+                items[i].saveBinary(out);
+            } else {
+                out << '\n' << items[i];
+            }
+        }
+        out.close();
+        if (out.fail()) {
+            std::cerr << "Cannot write matrix file: " << path << '\n';
+            return false;
+        }
+        return true;
+    } catch (const std::bad_alloc&) {
+        std::cerr << "Not enough memory to save " << path << '\n';
+        return false;
+    }
+}
+
+static Matrix* loadRecords(const char* path, int& count, bool binary) {
+    count = 0;
+    Matrix* items = nullptr;
+    int capacity = 0;
+
+    try {
+        std::ifstream in(path, binary ? std::ios::binary : std::ios::in);
+        while (in) {
+            if (!binary) {
+                in >> std::ws;
+            }
+            if (in.peek() == std::char_traits<char>::eof()) {
+                if (in.eof() && !in.bad()) {
+                    return items;
+                }
+                break;
+            }
+
+            Matrix current;
+            if (binary) {
+                current.loadBinary(in);
+            } else {
+                in >> current;
+            }
+            if (!in) {
+                break;
+            }
+
+            if (count == capacity) {
+                if (capacity > std::numeric_limits<int>::max() / 2) {
+                    break;
+                }
+                capacity = capacity == 0 ? 4 : capacity * 2;
+                Matrix* larger = new Matrix[capacity];
+                for (int i = 0; i < count; ++i) {
+                    larger[i] = std::move(items[i]);
+                }
+                delete[] items;
+                items = larger;
+            }
+            items[count++] = std::move(current);
+        }
+    } catch (const std::bad_alloc&) {
+        delete[] items;
+        count = -1;
+        std::cerr << "Not enough memory to load " << path << '\n';
+        return nullptr;
+    } catch (...) {
+        delete[] items;
+        count = -1;
+        throw;
+    }
+
+    delete[] items;
+    count = -1;
+    std::cerr << "Cannot read matrix file: " << path << '\n';
+    return nullptr;
 }

@@ -796,3 +796,180 @@ TEST(MatrixTestsLab5, SolverRejectsWrongVectorSize) {
         EXPECT_DOUBLE_EQ(x[1], 8);
     }
 }
+TEST(MatrixTestsLab6, InvalidArgumentsKeepMatrixUnchanged) {
+    const int value = 7;
+    Matrix matrix(1, &value);
+    EXPECT_THROW(Matrix(-1), std::invalid_argument);
+    EXPECT_THROW(matrix.setDimension(std::numeric_limits<int>::max()), std::invalid_argument);
+    EXPECT_THROW(matrix.setElements(nullptr), std::invalid_argument);
+    EXPECT_THROW(matrix.add(Matrix(2)), std::invalid_argument);
+    EXPECT_EQ(matrix.getElement(0, 0), 7);
+}
+
+TEST(MatrixTestsLab6, BothIndicesAreCheckedBeforeAccess) {
+    const int data[] = {1, 2, 3, 4};
+    Matrix matrix(2, data);
+    EXPECT_THROW(matrix.getElement(-1, 0), std::out_of_range);
+    EXPECT_THROW(matrix.getElement(0, 2), std::out_of_range);
+    EXPECT_THROW(matrix.setElement(2, 0, 5), std::out_of_range);
+    EXPECT_THROW(matrix.setElement(1, -1, 5), std::out_of_range);
+    EXPECT_THROW(Matrix().getElement(0, 0), std::out_of_range);
+    EXPECT_EQ(matrix.setElement(1, 1, 5).getElement(1, 1), 5);
+    EXPECT_TRUE(matrix == Matrix(2, data));
+}
+
+TEST(MatrixTestsLab6, RectangularBoundsAlsoApplyThroughBaseReference) {
+    RectangularMatrix matrix(2, 3);
+    const Matrix& base = matrix;
+    EXPECT_THROW(base.getElement(2, 0), std::out_of_range);
+    EXPECT_THROW(matrix.setElement(0, 3, 1), std::out_of_range);
+    EXPECT_EQ(base.getElement(1, 2), 0);
+    EXPECT_TRUE(matrix == RectangularMatrix(2, 3));
+    EXPECT_FALSE(matrix == RectangularMatrix(3, 2));
+}
+
+TEST(MatrixTestsLab6, ArithmeticOverflowLeavesOperandsUsable) {
+    Matrix large(1), one(1);
+    large[0][0] = std::numeric_limits<int>::max();
+    one[0][0] = 1;
+    EXPECT_THROW(large + one, std::overflow_error);
+    EXPECT_THROW(large.multiplyByNumber(2), std::overflow_error);
+    EXPECT_THROW(large.multiply(large), std::overflow_error);
+    EXPECT_TRUE(large.multiply(one) == large);
+    EXPECT_EQ(large[0][0], std::numeric_limits<int>::max());
+
+    large[0][0] = std::numeric_limits<int>::min();
+    EXPECT_THROW(large - one, std::overflow_error);
+    EXPECT_THROW(large.multiplyByNumber(-1), std::overflow_error);
+}
+
+TEST(MatrixTestsLab6, DotProductChecksAccumulation) {
+    const int low = std::numeric_limits<int>::min();
+    const int data[] = {low, low, low, low};
+    Matrix matrix(2, data);
+    EXPECT_THROW(matrix.multiply(matrix), std::overflow_error);
+
+    const int opposite[] = {1, 0, -1, 0};
+    EXPECT_TRUE(matrix.multiply(Matrix(2, opposite)) == Matrix(2));
+}
+
+TEST(MatrixTestsLab6, DeterminantChecksIntermediateAndFinalResults) {
+    Matrix matrix(2);
+    matrix[0][0] = std::numeric_limits<int>::max();
+    matrix[1][1] = 2;
+    EXPECT_THROW(matrix(), std::overflow_error);
+    matrix[1][1] = 1;
+    EXPECT_EQ(matrix(), std::numeric_limits<int>::max());
+
+    Matrix big(3);
+    for (int i = 0; i < 3; ++i) big[i][i] = 100000;
+    EXPECT_THROW(big(), std::overflow_error);
+}
+
+TEST(MatrixTestsLab6, ZeroPivotAllowsRowSwapOrZeroDeterminant) {
+    const int data[] = {0, 2, 3, 4};
+    Matrix matrix(2, data);
+    EXPECT_EQ(matrix(), -6);
+    matrix[1][0] = 0;
+    EXPECT_EQ(matrix(), 0);
+}
+
+TEST(MatrixTestsLab6, QueueRetainsOrderAfterFailedOperations) {
+    Matrix first(1), second(2);
+    MatrixQueue queue;
+    queue.enqueue(first);
+    queue.enqueue(second);
+    EXPECT_THROW(queue.insert(4, first), std::out_of_range);
+    EXPECT_THROW(queue.removeAt(0), std::out_of_range);
+    EXPECT_EQ(queue.getSize(), 2);
+    EXPECT_EQ(queue.dequeue(), &first);
+    EXPECT_EQ(queue.dequeue(), &second);
+    EXPECT_EQ(queue.dequeue(), nullptr);
+}
+
+TEST(MatrixTestsLab6, SolversRejectInvalidArgumentsWithoutChangingAnswer) {
+    IdentityMatrix matrix(1);
+    Gauss gauss;
+    Cramer cramer;
+    const Solver* solvers[] = {&gauss, &cramer};
+    double b = std::numeric_limits<double>::quiet_NaN();
+    double x = 7;
+    for (const Solver* solver : solvers) {
+        EXPECT_EQ(solver->solve(matrix, nullptr, 1, &x, 1), SolveStatus::InvalidInput);
+        EXPECT_EQ(solver->solve(matrix, &b, 1, &x, 1), SolveStatus::InvalidInput);
+        EXPECT_EQ(x, 7);
+    }
+}
+
+TEST(MatrixTestsLab6, CramerSkipsDivisionByZero) {
+    const int data[] = {1, 2, 2, 4};
+    Matrix matrix(2, data);
+    const double b[] = {3, 6};
+    double x[] = {7, 8};
+    Cramer cramer;
+    EXPECT_EQ(matrix(), 0);
+    EXPECT_EQ(cramer.solve(matrix, b, 2, x, 2), SolveStatus::NotApplicable);
+    EXPECT_EQ(x[0], 7);
+    EXPECT_EQ(x[1], 8);
+}
+
+TEST(MatrixTestsLab6, SolversRejectAnswerOutsideDoubleRange) {
+    const int data[] = {1, -2, 0, 1};
+    Matrix matrix(2, data);
+    const double b[] = {0, std::numeric_limits<double>::max()};
+    double x[] = {7, 8};
+    Gauss gauss;
+    Cramer cramer;
+    EXPECT_EQ(gauss.solve(matrix, b, 2, x, 2), SolveStatus::NumericalFailure);
+    EXPECT_EQ(cramer.solve(matrix, b, 2, x, 2), SolveStatus::NumericalFailure);
+    EXPECT_EQ(x[0], 7);
+    EXPECT_EQ(x[1], 8);
+}
+
+TEST(MatrixTestsLab6, BrokenInputKeepsDerivedMatricesUnchanged) {
+    IdentityMatrix identity(2);
+    std::istringstream wrongIdentity("2 1 1 0 1");
+    EXPECT_FALSE(wrongIdentity >> identity);
+    EXPECT_EQ(identity[0][1], 0);
+
+    RectangularMatrix rectangle(1, 2);
+    std::istringstream missingValue("2 2 1 2 3");
+    EXPECT_FALSE(missingValue >> rectangle);
+    EXPECT_EQ(rectangle.getRows(), 1);
+    EXPECT_EQ(rectangle.getColumns(), 2);
+    EXPECT_EQ(rectangle.getElement(0, 1), 0);
+}
+
+TEST(MatrixTestsLab6, RectangularDeterminantIsUndefined) {
+    RectangularMatrix rectangle(2, 3);
+    EXPECT_THROW(rectangle(), std::domain_error);
+}
+
+TEST(MatrixTestsLab6, IdentityRejectsInvalidBinaryRecord) {
+    IdentityMatrix identity(2);
+    Matrix& target = identity;
+    std::stringstream input;
+    Matrix(2).saveBinary(input);
+    target.loadBinary(input);
+    EXPECT_TRUE(input.fail());
+    EXPECT_TRUE(identity == IdentityMatrix(2));
+}
+
+TEST(MatrixTestsLab6, RectangularBinaryInputChecksStorageAndPadding) {
+    const int data[] = {7, 8};
+    RectangularMatrix rectangle(1, 2, data);
+    Matrix wrongPadding(2);
+    wrongPadding[1][0] = 9;
+    std::stringstream input;
+    wrongPadding.saveBinary(input);
+    rectangle.loadBinary(input);
+    EXPECT_TRUE(input.fail());
+    EXPECT_EQ(rectangle.getElement(0, 0), 7);
+
+    std::stringstream valid;
+    rectangle.saveBinary(valid);
+    RectangularMatrix copy(1, 2);
+    copy.loadBinary(valid);
+    ASSERT_FALSE(valid.fail());
+    EXPECT_TRUE(copy == rectangle);
+}
