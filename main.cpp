@@ -70,8 +70,8 @@ static void demonstrateExceptions() {
 int main(int argc, char** argv) {
     try {
         //demonstrateRectangularMatrix();
-        //demonstrateMatrixQueue();
-        //demonstrateSolver();
+        demonstrateMatrixQueue();
+        demonstrateSolver();
         demonstrateExceptions();
     } catch (const std::bad_alloc&) {
         std::cerr << "Not enough memory to continue\n";
@@ -82,7 +82,7 @@ int main(int argc, char** argv) {
     }
 
     std::cout << "\n--- running tests ---\n\n";
-    ::testing::GTEST_FLAG(filter) = "MatrixTestsLab6.*";
+    ::testing::GTEST_FLAG(filter) = "MatrixTestsLab7.*";
     ::testing::InitGoogleTest(&argc, argv);
     return RUN_ALL_TESTS();
 }

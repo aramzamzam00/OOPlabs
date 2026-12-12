@@ -12,16 +12,26 @@ class Solver {
                                   double* x, int xSize) const = 0;
 };
 
-class Gauss : public Solver {
+enum class SolveMethod { Gauss, Cramer };
+
+template<SolveMethod method>
+class MatrixSolver;
+
+template<>
+class MatrixSolver<SolveMethod::Gauss> : public Solver {
     public:
         SolveStatus solve(const Matrix& a, const double* b, int bSize,
                           double* x, int xSize) const override;
 };
 
-class Cramer : public Solver {
+template<>
+class MatrixSolver<SolveMethod::Cramer> : public Solver {
     public:
         SolveStatus solve(const Matrix& a, const double* b, int bSize,
                           double* x, int xSize) const override;
 };
+
+using Gauss = MatrixSolver<SolveMethod::Gauss>;
+using Cramer = MatrixSolver<SolveMethod::Cramer>;
 
 void demonstrateSolver();

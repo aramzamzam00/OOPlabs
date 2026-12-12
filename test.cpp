@@ -973,3 +973,31 @@ TEST(MatrixTestsLab6, RectangularBinaryInputChecksStorageAndPadding) {
     ASSERT_FALSE(valid.fail());
     EXPECT_TRUE(copy == rectangle);
 }
+TEST(MatrixTestsLab7, SolverTemplateTypes) {
+    using G = MatrixSolver<SolveMethod::Gauss>;
+    using C = MatrixSolver<SolveMethod::Cramer>;
+
+    EXPECT_TRUE(std::is_abstract_v<Solver>);
+    EXPECT_TRUE((std::is_base_of_v<Solver, G>));
+    EXPECT_TRUE((std::is_base_of_v<Solver, C>));
+    EXPECT_FALSE((std::is_same_v<G, C>));
+    EXPECT_TRUE((std::is_same_v<G, Gauss>));
+    EXPECT_TRUE((std::is_same_v<C, Cramer>));
+}
+TEST(MatrixTestsLab7, SolverTemplateSingularSystem) {
+    const int data[] = {1, 2, 2, 4};
+    Matrix a(2, data);
+    const double b[] = {3, 7};
+    double x[2] = {};
+
+    MatrixSolver<SolveMethod::Gauss> gauss;
+    MatrixSolver<SolveMethod::Cramer> cramer;
+
+    const Solver* solver = &gauss;
+    EXPECT_EQ(solver->solve(a, b, 2, x, 2),
+              SolveStatus::NoSolution);
+
+    solver = &cramer;
+    EXPECT_EQ(solver->solve(a, b, 2, x, 2),
+              SolveStatus::NotApplicable);
+}

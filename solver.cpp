@@ -102,8 +102,8 @@ void demonstrateSolver() {
     Matrix square(2, data);
     IdentityMatrix identity(2);
     RectangularMatrix rectangle(3, 2, tall);
-    Gauss gauss;
-    Cramer cramer;
+    MatrixSolver<SolveMethod::Gauss> gauss;
+    MatrixSolver<SolveMethod::Cramer> cramer;
     const Solver* solvers[] = {&gauss, &cramer};
     const char* methods[] = {"Gauss", "Cramer"};
     const double b[] = {1, 1.5, 2.5};
@@ -128,7 +128,7 @@ void demonstrateSolver() {
 
 // Лаба4
 
-SolveStatus Gauss::solve(const Matrix& a, const double* b, int bSize,
+SolveStatus MatrixSolver<SolveMethod::Gauss>::solve(const Matrix& a, const double* b, int bSize,
                          double* x, int xSize) const {
     if (!validInput(a, b, bSize, x, xSize)) return SolveStatus::InvalidInput;
     const int rows = a.getRows(), cols = a.getColumns();
@@ -179,7 +179,7 @@ SolveStatus Gauss::solve(const Matrix& a, const double* b, int bSize,
     }
 }
 
-SolveStatus Cramer::solve(const Matrix& a, const double* b, int bSize,
+SolveStatus MatrixSolver<SolveMethod::Cramer>::solve(const Matrix& a, const double* b, int bSize,
                           double* x, int xSize) const {
     if (!validInput(a, b, bSize, x, xSize)) return SolveStatus::InvalidInput;
     if (a.getRows() != a.getColumns()) return SolveStatus::NotApplicable;
