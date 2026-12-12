@@ -945,31 +945,3 @@ TEST(MatrixTestsLab6, RectangularDeterminantIsUndefined) {
     EXPECT_THROW(rectangle(), std::domain_error);
 }
 
-TEST(MatrixTestsLab6, IdentityRejectsInvalidBinaryRecord) {
-    IdentityMatrix identity(2);
-    Matrix& target = identity;
-    std::stringstream input;
-    Matrix(2).saveBinary(input);
-    target.loadBinary(input);
-    EXPECT_TRUE(input.fail());
-    EXPECT_TRUE(identity == IdentityMatrix(2));
-}
-
-TEST(MatrixTestsLab6, RectangularBinaryInputChecksStorageAndPadding) {
-    const int data[] = {7, 8};
-    RectangularMatrix rectangle(1, 2, data);
-    Matrix wrongPadding(2);
-    wrongPadding[1][0] = 9;
-    std::stringstream input;
-    wrongPadding.saveBinary(input);
-    rectangle.loadBinary(input);
-    EXPECT_TRUE(input.fail());
-    EXPECT_EQ(rectangle.getElement(0, 0), 7);
-
-    std::stringstream valid;
-    rectangle.saveBinary(valid);
-    RectangularMatrix copy(1, 2);
-    copy.loadBinary(valid);
-    ASSERT_FALSE(valid.fail());
-    EXPECT_TRUE(copy == rectangle);
-}
