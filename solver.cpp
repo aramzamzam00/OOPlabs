@@ -108,13 +108,24 @@ namespace {
 Solver::Solver(const Matrix& matrix) : matrix(matrix) {
 }
 
+const char* Solver::getName() const {
+    return "Solver";
+}
+
+const char* Gauss::getName() const {
+    return "Gauss";
+}
+
+const char* Cramer::getName() const {
+    return "Cramer";
+}
+
 void demonstrateSolver() {
     const int data[] = {0, 2, 2, 1};
     const int tall[] = {1, 0, 0, 1, 1, 1};
     Matrix square(2, data);
     IdentityMatrix identity(2);
     RectangularMatrix rectangle(3, 2, tall);
-    const char* methods[] = {"Gauss", "Cramer"};
     const double b[] = {1, 1.5, 2.5};
     double x[2];
 
@@ -126,7 +137,7 @@ void demonstrateSolver() {
         const Solver* solvers[] = {&gauss, &cramer};
         for (int j = 0; j < 2; ++j) {
             const Solver& solver = *solvers[j];
-            std::cout << names[i] << " / " << methods[j] << ": ";
+            std::cout << names[i] << " / " << solver.getName() << ": ";
             try {
                 SolveStatus status = solver.solve(b, matrices[i]->getRows(), x, 2);
                 if (status == SolveStatus::Unique) std::cout << x[0] << ' ' << x[1] << '\n';

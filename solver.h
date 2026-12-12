@@ -14,6 +14,7 @@ class Solver {
         explicit Solver(const Matrix& matrix);
         Solver(const Matrix&&) = delete;
         virtual ~Solver() = default;
+        virtual const char* getName() const;
         virtual SolveStatus solve(const double* b, int bSize,
                                   double* x, int xSize) const = 0;
 };
@@ -21,6 +22,7 @@ class Solver {
 class Gauss : public Solver {
     public:
         using Solver::Solver;
+        const char* getName() const override;
         SolveStatus solve(const double* b, int bSize,
                           double* x, int xSize) const override;
 };
@@ -28,6 +30,7 @@ class Gauss : public Solver {
 class Cramer : public Solver {
     public:
         using Solver::Solver;
+        const char* getName() const override;
         SolveStatus solve(const double* b, int bSize,
                           double* x, int xSize) const override;
 };

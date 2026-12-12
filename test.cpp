@@ -1262,3 +1262,77 @@ TEST(MatrixTestsLab7, EnqueueAllWorksWithIntegers) {
         EXPECT_EQ(queue.dequeue(), &value);
     }
 }
+
+TEST(MatrixTestsLab7, SolverQueuePrintsNamesWithoutRemovingItems) {
+    IdentityMatrix matrix(2);
+    Gauss gauss(matrix);
+    Cramer cramer(matrix);
+    MatrixQueue<Solver> queue;
+    queue.enqueue(gauss);
+    queue.enqueue(cramer);
+    queue.enqueue(gauss);
+
+    std::ostringstream out;
+    out << queue;
+    EXPECT_EQ(out.str(), "1. Gauss\n2. Cramer\n3. Gauss\n");
+    EXPECT_EQ(queue.getSize(), 3);
+    EXPECT_EQ(queue.dequeue(), &gauss);
+}
+
+TEST(MatrixTestsLab7, SolveNextUsesFirstSolverAndRemovesIt) {
+    const int data[] = {1, 1, 1, -1};
+    Matrix square(2, data);
+    IdentityMatrix identity(2);
+    Gauss gauss(square);
+    Cramer cramer(identity);
+    MatrixQueue<Solver> queue;
+    queue.enqueue(gauss);
+    queue.enqueue(cramer);
+
+    const double b[] = {5, 1};
+    double x[2] = {};
+    ASSERT_EQ(queue.solveNext(b, 2, x, 2), SolveStatus::Unique);
+    EXPECT_DOUBLE_EQ(x[0], 3);
+    EXPECT_DOUBLE_EQ(x[1], 2);
+    EXPECT_EQ(queue.getSize(), 1);
+    EXPECT_EQ(queue.find(cramer), 1);
+
+    ASSERT_EQ(queue.solveNext(b, 2, x, 2), SolveStatus::Unique);
+    EXPECT_DOUBLE_EQ(x[0], 5);
+    EXPECT_DOUBLE_EQ(x[1], 1);
+    EXPECT_EQ(queue.getSize(), 0);
+    EXPECT_THROW(queue.solveNext(b, 2, x, 2), std::out_of_range);
+}
+
+TEST(MatrixTestsLab7, SolveNextKeepsQueueOnException) {
+    IdentityMatrix matrix(2);
+    Cramer cramer(matrix);
+    Gauss gauss(matrix);
+    MatrixQueue<Solver> queue;
+    queue.enqueue(cramer);
+    queue.enqueue(gauss);
+
+    const double b[] = {4, 9};
+    double x[] = {7, 8};
+    EXPECT_THROW(queue.solveNext(b, 1, x, 2), std::invalid_argument);
+    EXPECT_EQ(queue.getSize(), 2);
+    EXPECT_EQ(queue.find(cramer), 1);
+    EXPECT_EQ(queue.find(gauss), 2);
+    EXPECT_EQ(x[0], 7);
+    EXPECT_EQ(x[1], 8);
+    EXPECT_EQ(queue.solveNext(b, 2, x, 2), SolveStatus::Unique);
+    EXPECT_EQ(queue.dequeue(), &gauss);
+}
+
+TEST(MatrixTestsLab7, SolveNextReturnsNoSolutionAndAdvances) {
+    const int data[] = {1, 2, 2, 4};
+    Matrix matrix(2, data);
+    Gauss gauss(matrix);
+    MatrixQueue<Solver> queue;
+    queue.enqueue(gauss);
+
+    const double b[] = {3, 7};
+    double x[2] = {};
+    EXPECT_EQ(queue.solveNext(b, 2, x, 2), SolveStatus::NoSolution);
+    EXPECT_EQ(queue.getSize(), 0);
+}
