@@ -753,3 +753,19 @@ static Matrix* loadRecords(const char* path, int& count, bool binary) {
     std::cerr << "Cannot read matrix file: " << path << '\n';
     return nullptr;
 }
+
+bool operator<(const Matrix& leftMatrix, const Matrix& rightMatrix) {
+    const int n = leftMatrix.getDimension();
+    if (n != rightMatrix.getDimension()) {
+        return n < rightMatrix.getDimension();
+    }
+
+    const int* left = leftMatrix.getElements();
+    const int* right = rightMatrix.getElements();
+    for (int i = 0; i < n * n; ++i) {
+        if (left[i] != right[i]) {
+            return left[i] < right[i];
+        }
+    }
+    return false;
+}
