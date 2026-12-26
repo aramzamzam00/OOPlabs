@@ -10,6 +10,7 @@
 #include <set>
 #include <stack>
 #include <stdexcept>
+#include <unordered_set>
 #include <vector>
 
 using Clock = std::chrono::steady_clock;
@@ -23,15 +24,16 @@ static long long elapsed(Clock::time_point start) {
     ).count();
 }
 
-static std::vector<Matrix> makeMatrices(const std::vector<int>& numbers) {
+std::vector<Matrix> makeMatrices(const std::vector<int>& numbers) {
     std::vector<Matrix> matrices;
     matrices.reserve(numbers.size());
     for (int value : numbers) {
-        const int digits[] = {
-            value / 1000, value / 100 % 10,
-            value / 10 % 10, value % 10
+        // Четыре пары цифр в порядке от старшей к младшей.
+        const int parts[] = {
+            value / 1000000, value / 10000 % 100,
+            value / 100 % 100, value % 100
         };
-        matrices.emplace_back(2, digits);
+        matrices.emplace_back(2, parts);
     }
     return matrices;
 }
@@ -77,8 +79,8 @@ static long long searchStack(const std::stack<T>& items,
     return total;
 }
 
-template<class T>
-static long long searchMultiset(const std::multiset<T>& items,
+template<class Set, class T>
+static long long searchMultiset(const Set& items,
                                 const std::vector<T>& queries, int& found) {
     found = 0;
     const auto start = Clock::now();
@@ -107,51 +109,73 @@ static void checkOrder(std::stack<T>& sorted, const std::multiset<T>& items) {
     }
 }
 
-template<class T>
-static void measure(std::ostream& out, const char* type,
-                    const std::vector<T>& data, const std::vector<T>& queries) {
-    std::vector<long long> stackAdd, stackDelete, stackFind, stackSort;
+// Для обоих множеств выполняем одинаковые операции в одном порядке.
+template<class Set, class T>
+static void measureMultiset(std::ostream& out, const char* type, const char* container,
+                            const std::vector<T>& data, const std::vector<T>& queries) {
     std::vector<long long> setAdd, setDelete, setFind;
-    int stackHits = 0;
     int setHits = 0;
 
     for (int trial = 0; trial < repeats; ++trial) {
-        std::stack<T> stack;
-        std::multiset<T> items;
+        // Новый контейнер для каждого повтора. Хеш-таблица растет при вставке.
+        Set items;
+        auto start = Clock::now();
+        for (const T& value : data) {
+            items.insert(value);
+        }
+        setAdd.push_back(elapsed(start));
+        if (items.size() != data.size()) {
+            throw std::logic_error("Неверное количество элементов множества");
+        }
 
+        setFind.push_back(searchMultiset(items, queries, setHits));
+
+        start = Clock::now();
+        removeMultiset(items);
+        setDelete.push_back(elapsed(start));
+        if (!items.empty()) {
+            throw std::logic_error("Удалены не все элементы множества");
+        }
+    }
+
+    const int n = static_cast<int>(data.size());
+    saveSeries(out, n, type, container, "insert", n, setAdd);
+    saveSeries(out, n, type, container, "erase", n, setDelete);
+    saveSeries(out, n, type, container, "find", queryCount, setFind, setHits);
+}
+
+template<class T>
+static void measureStack(std::ostream& out, const char* type,
+                         const std::vector<T>& data, const std::vector<T>& queries) {
+    std::vector<long long> stackAdd, stackDelete, stackFind, stackSort;
+    int stackHits = 0;
+
+    // Один эталон на все повторы. Создание эталона не измеряется.
+    const std::multiset<T> reference(data.begin(), data.end());
+    for (int trial = 0; trial < repeats; ++trial) {
+        std::stack<T> stack;
         auto start = Clock::now();
         for (const T& value : data) {
             stack.push(value);
         }
         stackAdd.push_back(elapsed(start));
-
-        start = Clock::now();
-        for (const T& value : data) {
-            items.insert(value);
-        }
-        setAdd.push_back(elapsed(start));
-        if (stack.size() != data.size() || items.size() != data.size()) {
-            throw std::logic_error("Неверное количество добавленных элементов");
+        if (stack.size() != data.size()) {
+            throw std::logic_error("Неверное количество элементов стека");
         }
 
         stackFind.push_back(searchStack(stack, queries, stackHits));
-        setFind.push_back(searchMultiset(items, queries, setHits));
 
         std::stack<T> sorted = stack;
         start = Clock::now();
         sortStack(sorted);
         stackSort.push_back(elapsed(start));
-        checkOrder(sorted, items);
+        checkOrder(sorted, reference);
 
         start = Clock::now();
         removeStack(stack);
         stackDelete.push_back(elapsed(start));
-
-        start = Clock::now();
-        removeMultiset(items);
-        setDelete.push_back(elapsed(start));
-        if (!stack.empty() || !items.empty()) {
-            throw std::logic_error("Удалены не все элементы");
+        if (!stack.empty()) {
+            throw std::logic_error("Удалены не все элементы стека");
         }
     }
 
@@ -160,9 +184,13 @@ static void measure(std::ostream& out, const char* type,
     saveSeries(out, n, type, "stack", "pop", n, stackDelete);
     saveSeries(out, n, type, "stack", "find", queryCount, stackFind, stackHits);
     saveSeries(out, n, type, "stack", "sort", 1, stackSort);
-    saveSeries(out, n, type, "multiset", "insert", n, setAdd);
-    saveSeries(out, n, type, "multiset", "erase", n, setDelete);
-    saveSeries(out, n, type, "multiset", "find", queryCount, setFind, setHits);
+}
+
+template<class T>
+static void measure(std::ostream& out, const char* type,
+                    const std::vector<T>& data, const std::vector<T>& queries) {
+    measureStack(out, type, data, queries);
+    measureMultiset<std::multiset<T>>(out, type, "multiset", data, queries);
 }
 
 void runBenchmark() {
@@ -172,10 +200,13 @@ void runBenchmark() {
     }
     out << "n;type;container;operation;operations;queries;found;trial;total_ns\n";
 
-    const int sizes[] = {1000, 5000, 10000, 50000, 100000};
+    const int sizes[] = {
+        100000, 200000, 300000, 400000, 500000,
+        600000, 700000, 800000, 900000, 1000000
+    };
     std::mt19937 generator(804);
-    std::uniform_int_distribution<int> value(0, 4999);
-    std::cout << "Стек и множество с дубликатами. Повторов: " << repeats
+    std::uniform_int_distribution<int> value(0, 999999);
+    std::cout << "Стек и два множества с дубликатами. Повторов: " << repeats
               << ", запросов за повтор: " << queryCount << '\n';
 
     for (int n : sizes) {
@@ -183,6 +214,8 @@ void runBenchmark() {
         for (int& number : numbers) {
             number = 2 * value(generator);
         }
+
+        numbers[1] = numbers[0]; // Гарантируем хотя бы один повтор.
 
         // Четные ключи берем из данных. Нечетных в контейнерах нет.
         std::vector<int> queries;
@@ -194,6 +227,9 @@ void runBenchmark() {
 
         std::cout << "Размер " << n << ". Целые числа..." << std::endl;
         measure(out, "int", numbers, queries);
+        measureMultiset<std::unordered_multiset<int>>(
+            out, "int", "unordered_multiset", numbers, queries
+        );
         std::cout << "Размер " << n << ". Матрицы 2 x 2..." << std::endl;
         measure(out, "Matrix", makeMatrices(numbers), makeMatrices(queries));
         out.flush();

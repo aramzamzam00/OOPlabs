@@ -9,7 +9,8 @@ add_executable(matrix_app main.cpp benchmark.cpp matrix.cpp)
 
 include(CTest)
 if(BUILD_TESTING)
-    add_executable(lab8_checks checks.cpp matrix.cpp)
+    add_executable(lab8_checks checks.cpp benchmark.cpp matrix.cpp)
+    target_compile_definitions(lab8_checks PRIVATE MATRIX_PROJECT_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
     add_test(NAME lab8_checks COMMAND lab8_checks)
 endif()
 

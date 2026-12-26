@@ -6,7 +6,7 @@
 #include <utility>
 #include <vector>
 
-// Для каждого запроса вызывающая функция заранее готовит отдельную копию.
+
 template<class T>
 bool findInStack(std::stack<T>& copy, const T& key) {
     while (!copy.empty()) {
@@ -42,8 +42,8 @@ void removeStack(std::stack<T>& items) {
     }
 }
 
-template<class T>
-void removeMultiset(std::multiset<T>& items) {
+template<class Set>
+void removeMultiset(Set& items) {
     while (!items.empty()) {
         items.erase(items.begin());
     }

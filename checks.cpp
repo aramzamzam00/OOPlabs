@@ -1,3 +1,4 @@
+#include "benchmark.h"
 #include "matrix.h"
 #include "operations.h"
 
@@ -6,6 +7,7 @@
 #include <set>
 #include <stack>
 #include <stdexcept>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -71,6 +73,53 @@ static void checkContainers(const T& low, const T& high, const T& missing) {
     check(stack.empty() && items.empty(), "Массовое удаление");
 }
 
+static void checkUnorderedMultiset() {
+    std::unordered_multiset<int> hashed;
+    std::multiset<int> ordered;
+    std::stack<int> stack;
+    removeMultiset(hashed);
+    check(hashed.empty() && hashed.find(0) == hashed.end(), "Пустая хеш-таблица");
+
+    const std::vector<int> data = {0, 4, 4, 1999998, 0, 4, 52};
+    for (int value : data) {
+        stack.push(value);
+        ordered.insert(value);
+        hashed.insert(value);
+        check(hashed.size() == ordered.size() && hashed.size() == stack.size(),
+              "Количество элементов после вставки");
+    }
+    for (int key : data) {
+        check(hashed.count(key) == ordered.count(key), "Число повторов в хеш-таблице");
+        check(hashed.find(key) != hashed.end(), "Поиск четного ключа");
+        check(hashed.find(key + 1) == hashed.end(), "Поиск отсутствующего ключа");
+    }
+    auto it = hashed.find(4);
+    check(it != hashed.end() && hashed.count(4) == 3, "Три одинаковых ключа");
+    hashed.erase(it);
+    check(hashed.count(4) == 2 && hashed.size() == data.size() - 1,
+          "Удаление одного повтора по итератору");
+    removeMultiset(hashed);
+    check(hashed.empty(), "Удаление всех элементов хеш-таблицы");
+}
+
+static void checkConversion() {
+    const std::vector<int> keys = {0, 2, 98, 100, 9998, 10000, 999998,
+                                   1000000, 1999998, 1999999, 1999998};
+    const std::vector<Matrix> matrices = makeMatrices(keys);
+    check(matrices.size() == keys.size(), "Число матриц");
+    for (std::size_t i = 0; i < keys.size(); ++i) {
+        const Matrix& m = matrices[i];
+        check(m.getDimension() == 2, "Размер матрицы");
+        const int restored = m[0][0] * 1000000 + m[0][1] * 10000
+                           + m[1][0] * 100 + m[1][1];
+        check(restored == keys[i], "Обратное преобразование ключа");
+        for (std::size_t j = 0; j < keys.size(); ++j) {
+            check((m == matrices[j]) == (keys[i] == keys[j]), "Равенство ключей");
+            check((m < matrices[j]) == (keys[i] < keys[j]), "Порядок ключей");
+        }
+    }
+}
+
 static void checkMatrices() {
     const int data[] = {1, 2, 3, 4};
     Matrix a(2, data);
@@ -94,6 +143,9 @@ int main() {
     try {
         checkContainers(-1, 3, 0);
         std::cout << "Проверки int пройдены.\n";
+        checkUnorderedMultiset();
+        std::cout << "Проверки unordered_multiset пройдены.\n";
+        checkConversion();
         checkMatrices();
         std::cout << "Проверки Matrix пройдены.\n";
     } catch (const std::exception& error) {
