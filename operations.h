@@ -6,7 +6,7 @@
 #include <utility>
 #include <vector>
 
-
+// Для каждого запроса вызывающая функция заранее готовит отдельную копию.
 template<class T>
 bool findInStack(std::stack<T>& copy, const T& key) {
     while (!copy.empty()) {

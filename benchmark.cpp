@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <chrono>
 #include <fstream>
+#include <functional>
 #include <iostream>
 #include <random>
 #include <set>
@@ -17,6 +18,20 @@ using Clock = std::chrono::steady_clock;
 
 static constexpr int repeats = 7;
 static constexpr int queryCount = 32;
+
+std::size_t MatrixHash::operator()(const Matrix& matrix) const {
+    const int rows = matrix.getRows();
+    const int columns = matrix.getColumns();
+    // Учитываем размеры и порядок элементов. В опыте элементы лежат в диапазоне 0..99.
+    std::size_t hash = rows;
+    hash = hash * 101 + columns;
+    for (int i = 0; i < rows; ++i) {
+        for (int j = 0; j < columns; ++j) {
+            hash = hash * 101 + matrix.getElement(i, j);
+        }
+    }
+    return hash;
+}
 
 static long long elapsed(Clock::time_point start) {
     return std::chrono::duration_cast<std::chrono::nanoseconds>(
@@ -186,11 +201,14 @@ static void measureStack(std::ostream& out, const char* type,
     saveSeries(out, n, type, "stack", "sort", 1, stackSort);
 }
 
-template<class T>
+template<class T, class Hash = std::hash<T>>
 static void measure(std::ostream& out, const char* type,
                     const std::vector<T>& data, const std::vector<T>& queries) {
     measureStack(out, type, data, queries);
     measureMultiset<std::multiset<T>>(out, type, "multiset", data, queries);
+    measureMultiset<std::unordered_multiset<T, Hash>>(
+        out, type, "unordered_multiset", data, queries
+    );
 }
 
 void runBenchmark() {
@@ -227,11 +245,8 @@ void runBenchmark() {
 
         std::cout << "Размер " << n << ". Целые числа..." << std::endl;
         measure(out, "int", numbers, queries);
-        measureMultiset<std::unordered_multiset<int>>(
-            out, "int", "unordered_multiset", numbers, queries
-        );
         std::cout << "Размер " << n << ". Матрицы 2 x 2..." << std::endl;
-        measure(out, "Matrix", makeMatrices(numbers), makeMatrices(queries));
+        measure<Matrix, MatrixHash>(out, "Matrix", makeMatrices(numbers), makeMatrices(queries));
         out.flush();
         if (!out) {
             throw std::runtime_error("Ошибка записи results.csv");

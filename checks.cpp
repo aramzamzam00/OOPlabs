@@ -102,6 +102,33 @@ static void checkUnorderedMultiset() {
     check(hashed.empty(), "Удаление всех элементов хеш-таблицы");
 }
 
+static void checkUnorderedMatrices() {
+    std::unordered_multiset<Matrix, MatrixHash> items;
+    const auto data = makeMatrices({0, 4, 4, 1999998, 0, 4, 52});
+    const auto keys = makeMatrices({4, 5, 1999998, 1999999});
+    check(items.find(keys[0]) == items.end(), "Поиск в пустой таблице матриц");
+    const MatrixHash hash;
+    check(hash(data[1]) == hash(keys[0]), "Хеши одинаковых матриц");
+    for (const Matrix& value : data) {
+        items.insert(value);
+    }
+    const std::multiset<Matrix> ordered(data.begin(), data.end());
+    check(items.size() == data.size(), "Число матриц в хеш-таблице");
+    for (const Matrix& value : data) {
+        check(items.count(value) == ordered.count(value), "Дубликаты матриц");
+    }
+    check(items.find(keys[2]) != items.end() && items.find(keys[3]) == items.end(),
+          "Поиск на границе диапазона");
+    check(items.find(keys[1]) == items.end(), "Отсутствующая матрица");
+    auto it = items.find(keys[0]);
+    check(it != items.end() && items.count(keys[0]) == 3, "Поиск по копии матрицы");
+    items.erase(it);
+    check(items.count(keys[0]) == 2 && items.size() == data.size() - 1,
+          "Удаление одной одинаковой матрицы");
+    removeMultiset(items);
+    check(items.empty(), "Удаление всех матриц из хеш-таблицы");
+}
+
 static void checkConversion() {
     const std::vector<int> keys = {0, 2, 98, 100, 9998, 10000, 999998,
                                    1000000, 1999998, 1999999, 1999998};
@@ -148,6 +175,8 @@ int main() {
         checkConversion();
         checkMatrices();
         std::cout << "Проверки Matrix пройдены.\n";
+        checkUnorderedMatrices();
+        std::cout << "Проверки unordered_multiset<Matrix> пройдены.\n";
     } catch (const std::exception& error) {
         std::cerr << "Ошибка проверки: " << error.what() << '\n';
         return 1;
